@@ -1,0 +1,20 @@
+extends RefCounted
+## Base for test files. Each `test_*` method runs on a fresh instance;
+## failed checks are collected in `failures` and reported by run.gd.
+
+var failures: Array[String] = []
+
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		failures.append(message)
+
+
+func check_eq(actual: Variant, expected: Variant, message := "") -> void:
+	if actual != expected:
+		failures.append("%s: expected %s, got %s" % [message, expected, actual])
+
+
+func check_near(actual: float, expected: float, message := "", tolerance := 0.01) -> void:
+	if absf(actual - expected) > tolerance:
+		failures.append("%s: expected %s ± %s, got %s" % [message, expected, tolerance, actual])
