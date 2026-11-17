@@ -1,0 +1,237 @@
+<title>Co-op Game Storyboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: five flow sections, each a wrapping grid of phone wireframes with numbered screen IDs and "go to" transitions. */
+:root{
+  --bg:#f6f7f5; --fg:#1d2321; --muted:#5d6763; --line:#cfd5d1; --card:#ffffff; --screen:#fbfcfb;
+  --accent:#0f6b63; --accent-fg:#ffffff; --soft:#e3efec;
+  --dmg:#c2551d; --tank:#2f5fa8; --heal:#2e8a4f; --warn:#b3261e;
+  --display:'Bricolage Grotesque','Avenir Next',system-ui,sans-serif;
+  --body:'IBM Plex Sans',system-ui,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#121615; --fg:#e8eeeb; --muted:#9aa6a1; --line:#34403c; --card:#1a201f; --screen:#0e1211;
+  --accent:#4fc2b6; --accent-fg:#06201d; --soft:#1d2e2b;
+  --dmg:#f08a52; --tank:#6f9ce6; --heal:#58c27a; --warn:#ff8a80; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121615; --fg:#e8eeeb; --muted:#9aa6a1; --line:#34403c; --card:#1a201f; --screen:#0e1211;
+  --accent:#4fc2b6; --accent-fg:#06201d; --soft:#1d2e2b;
+  --dmg:#f08a52; --tank:#6f9ce6; --heal:#58c27a; --warn:#ff8a80; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.5;padding-inline:max(16px,4vw);padding-block:32px 64px}
+main{max-width:1120px;margin-inline:auto}
+h1{font-family:var(--display);font-size:clamp(28px,5vw,42px);line-height:1.1;margin:0 0 8px;text-wrap:balance}
+h2{font-family:var(--display);font-size:22px;margin:48px 0 4px;text-wrap:balance}
+.lede{color:var(--muted);max-width:68ch;margin:0 0 20px}
+.sub{color:var(--muted);max-width:68ch;margin:0 0 20px;font-size:14px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-block:20px}
+.note{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:12px 14px;font-size:13.5px;min-width:0}
+.note b{display:block;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:4px}
+.flowmap{overflow-x:auto;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:14px}
+.flowmap pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.55;color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:28px 20px;align-items:start}
+.grid.wide{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+.panel{margin:0;min-width:0}
+.phone{position:relative;border:2px solid var(--fg);border-radius:20px;background:var(--screen);padding:8px;aspect-ratio:9/17;max-width:100%;display:flex;flex-direction:column;gap:6px;font-size:10px;line-height:1.3;overflow:hidden}
+.phone.land{aspect-ratio:17/9;border-radius:16px}
+.phone.land .hud{flex:1}
+cap, figcaption{display:block}
+figcaption{margin-top:10px;font-size:13px;color:var(--muted)}
+figcaption b{display:flex;gap:8px;align-items:baseline;color:var(--fg);font-size:14px;margin-bottom:2px}
+.id{font-family:var(--mono);font-size:11px;background:var(--accent);color:var(--accent-fg);border-radius:4px;padding:1px 6px}
+.go{display:block;font-family:var(--mono);font-size:11px;color:var(--accent);margin-top:4px}
+/* wireframe parts */
+.top{font-weight:600;font-size:11px;display:flex;justify-content:space-between;align-items:center;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.btn{border:1.5px solid var(--fg);border-radius:6px;padding:6px;text-align:center;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.btn.warn{border-color:var(--warn);color:var(--warn)}
+.field{border:1px solid var(--line);border-radius:5px;padding:5px 6px;color:var(--muted);background:var(--card)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px;border:1px solid var(--line);border-radius:5px;padding:5px 6px;background:var(--card)}
+.row small{color:var(--muted)}
+.chip{display:inline-block;border-radius:10px;padding:1px 7px;font-weight:600;color:#fff;font-size:9px}
+.chip.d{background:var(--dmg)}.chip.t{background:var(--tank)}.chip.h{background:var(--heal)}
+.chip.ghost{background:transparent;border:1px solid var(--line);color:var(--muted)}
+.center{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:6px;text-align:center}
+.logo{width:54px;height:54px;border-radius:14px;background:var(--accent)}
+.code{font-family:var(--mono);font-size:22px;letter-spacing:.25em;font-weight:500}
+.avatar{width:38px;height:38px;border-radius:50%;background:var(--soft);border:1.5px solid var(--accent)}
+.spacer{flex:1}
+.sheet{border:1.5px solid var(--fg);border-radius:10px;background:var(--card);padding:8px;display:flex;flex-direction:column;gap:6px;text-align:center}
+.dim{position:absolute;inset:0;background:color-mix(in srgb,var(--fg) 35%,transparent);display:flex;align-items:center;justify-content:center;padding:14px}
+.dim .sheet{width:100%}
+.hud{position:relative;border:1px dashed var(--line);border-radius:8px;background:
+ linear-gradient(var(--line) 1px,transparent 1px) 0 0/22px 22px,linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/22px 22px,var(--screen);overflow:hidden}
+.pl{position:absolute;width:16px;height:16px;border-radius:50%;border:2px solid var(--fg)}
+.pl.me{background:var(--dmg);left:46%;top:44%;width:20px;height:20px}
+.pl.a{background:var(--tank);left:62%;top:54%}.pl.b{background:var(--heal);left:30%;top:60%}
+.en{position:absolute;width:14px;height:14px;background:var(--warn);border-radius:3px}
+.en.arm{width:22px;height:22px;background:transparent;border:3px solid var(--warn)}
+.zone{position:absolute;width:64px;height:64px;border-radius:50%;background:color-mix(in srgb,var(--heal) 25%,transparent);border:1.5px dashed var(--heal);left:20%;top:48%}
+.fog{position:absolute;inset:0;background:radial-gradient(circle at 48% 48%,transparent 22%,color-mix(in srgb,var(--fg) 55%,transparent) 62%)}
+.stick{position:absolute;bottom:8px;width:44px;height:44px;border-radius:50%;border:1.5px solid var(--fg);opacity:.75}
+.stick::after{content:"";position:absolute;inset:14px;border-radius:50%;background:var(--fg);opacity:.5}
+.stick.l{left:10px}.stick.r{right:70px}
+.abil{position:absolute;right:10px;bottom:16px;width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--accent-fg);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:9px;text-align:center}
+.bars{position:absolute;top:6px;left:8px;right:8px;display:flex;gap:6px;justify-content:space-between}
+.hp{height:6px;border-radius:3px;background:var(--line);flex:1;overflow:hidden}.hp i{display:block;height:100%;background:var(--heal)}
+.tag{position:absolute;top:18px;left:8px;font-family:var(--mono);font-size:9px;color:var(--muted)}
+.ring{position:absolute;left:41%;top:36%;width:36px;height:36px;border-radius:50%;border:2px dashed var(--accent)}
+@media print{
+  body{padding:12mm}
+  /* Chrome clips grid items that straddle a page break, so print with flex instead. */
+  .grid,.grid.wide{display:flex;flex-wrap:wrap;gap:24px 18px}
+  .panel{width:200px;flex:none;break-inside:avoid}
+  .grid.wide .panel{width:320px}
+  h2{break-after:avoid}
+  .notes{display:block}.note{margin-bottom:8px;break-inside:avoid}
+}
+</style>
+
+<main>
+<h1>Co-op Game Storyboard</h1>
+<p class="lede">The full flow from launch to a finished Level: sign-in, home, Loadouts, Lobby, a Fight and a Breather, failure and results. Every screen is a Godot scene (ADR 0003), so these are game-style layouts, not iOS stock components. Screen IDs (S1, S2 …) are what the “go to” lines refer to. Terms follow <code>GLOSSARY.md</code>.</p>
+
+<div class="notes">
+  <div class="note"><b>Assumption to confirm</b>Menus are portrait. The Level is landscape, since two thumb sticks and a button need width.</div>
+  <div class="note"><b>Offline rule</b>A Level never needs the internet (ADR 0005). Only Profile, Loadout and Level Result screens call the cloud, and results queue when offline.</div>
+  <div class="note"><b>Working title</b>Name and theme are deferred. Wireframes are neutral on purpose.</div>
+</div>
+
+<div class="flowmap"><pre>
+S1 Splash ─┬─ no session ─▶ S2 Sign in / Create account ─┐
+           └─ session ───────────────────────────────────┴▶ S3 Home
+S3 Home ─▶ Loadouts S4 ─▶ Editor S5          S3 ─▶ Results S6          S3 ─▶ Profile S7
+S3 Host ─▶ S8 Pre-prompt ─▶ S9 iOS popup ─▶ S10 Host Lobby ─▶ S13 Countdown ─▶ S14 Fight ◀▶ S16 Breather
+S3 Join ─▶ S8 Pre-prompt ─▶ S9 iOS popup ─▶ S11 Join ─▶ S12 Player Lobby ─▶ S13
+S14 Fight ─▶ S15 Downed ─▶ (revived) S14        S14/S16 ─▶ S17 Proximity lost ─▶ pause or continue
+S14 Fight ─▶ all Downed or Host lost ─▶ S18 Failed ─▶ restart at Checkpoint (S16) or beginning (S13)
+S14 boss defeated ─▶ S19 Level complete ─▶ S3 Home (Level Result saved or queued)
+</pre></div>
+
+<h2>A. Launch and account</h2>
+<p class="sub">Sign-in is email and password through Supabase (ADR 0004). A saved session skips straight to Home.</p>
+<div class="grid">
+  <figure class="panel"><div class="phone"><div class="center"><div class="logo"></div><b style="font-size:14px">Co-op Game</b><small style="color:var(--muted)">Play together. In person.</small></div></div>
+    <figcaption><b><span class="id">S1</span>Splash</b>Checks for a saved session while loading.<span class="go">session → S3 · no session → S2</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone"><div class="top"><span>Sign in</span></div>
+    <div class="field">Email</div><div class="field">Password</div><div class="btn pri">Sign in</div>
+    <div class="spacer"></div><div class="top" style="border:0;justify-content:center"><small>New here?</small></div><div class="btn">Create account</div></div>
+    <figcaption><b><span class="id">S2</span>Sign in / Create account</b>Create adds a display name. Errors show inline, such as “Wrong password” or “Email already used”.<span class="go">success → S3</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone"><div class="top"><span>Home</span><span class="avatar" style="width:20px;height:20px"></span></div>
+    <div class="btn pri" style="padding:12px">Host a game</div><div class="btn" style="padding:12px">Join a game</div><div class="spacer"></div>
+    <div class="row"><span>Loadouts</span><small>›</small></div><div class="row"><span>Level history</span><small>›</small></div><div class="row"><span>Profile</span><small>›</small></div></div>
+    <figcaption><b><span class="id">S3</span>Home</b>Hosting and joining are the two big actions. The rest is the player’s data.<span class="go">Host/Join → S8 · Loadouts → S4 · History → S6 · Profile → S7</span></figcaption></figure>
+</div>
+
+<h2>B. Profile data (the CRUD screens)</h2>
+<p class="sub">Create, read, update and delete for Loadouts, Level Results and the Profile itself. These are the screens the course CRUD requirement is graded on.</p>
+<div class="grid">
+  <figure class="panel"><div class="phone"><div class="top"><span>‹ Loadouts</span><span>＋ New</span></div>
+    <div class="row"><span>Frontline<br><small><span class="chip t">Support/Tank</span></small></span><small>active</small></div>
+    <div class="row"><span>Fireworks<br><small><span class="chip d">Damager</span></small></span><small>Set active</small></div>
+    <div class="row"><span>Medic<br><small><span class="chip h">Healer</span></small></span><small>Set active</small></div>
+    <div class="spacer"></div><small style="color:var(--muted)">Swipe a row to delete.</small></div>
+    <figcaption><b><span class="id">S4</span>Loadouts list</b>Read all, create with ＋, delete by swipe, mark one active.<span class="go">row/＋ → S5</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone"><div class="top"><span>‹ Edit Loadout</span><span>Save</span></div>
+    <div class="field">Name: Fireworks</div>
+    <div>Role</div><div style="display:flex;gap:4px"><span class="chip d">Damager ✓</span><span class="chip ghost">Tank</span><span class="chip ghost">Healer</span></div>
+    <div>Cosmetics (owned)</div><div class="row"><span>Ember trail</span><small>● equipped</small></div><div class="row"><span>Neon outline</span><small>○</small></div><div class="row"><span>Gold avatar ring</span><small>🔒 locked</small></div>
+    <div class="spacer"></div><div class="btn warn">Delete Loadout</div></div>
+    <figcaption><b><span class="id">S5</span>Loadout editor</b>Update name, Role and equipped Cosmetics. Locked Cosmetics cannot be equipped.<span class="go">Save/Delete → S4</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone"><div class="top"><span>‹ Level history</span><span>● 1 unsynced</span></div>
+    <div class="row"><span>Level 1 · 4 players<br><small>Won · 14:20</small></span><small>✓</small></div>
+    <div class="row"><span>Level 1 · 2 players<br><small>Failed · 9:05</small></span><small>✓</small></div>
+    <div class="row"><span>Level 1 · 6 players<br><small>Won · 17:42</small></span><small>⏳ queued</small></div>
+    <div class="spacer"></div><small style="color:var(--muted)">Swipe a row to delete.</small></div>
+    <figcaption><b><span class="id">S6</span>Level history</b>Read results, delete one. Rows made offline show “queued” until they upload.<span class="go">back → S3</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone"><div class="top"><span>‹ Profile</span><span>Save</span></div>
+    <div class="center" style="flex:0"><div class="avatar" style="width:54px;height:54px"></div><small>Change avatar</small></div>
+    <div class="field">Display name: Sam</div><div class="field">sam@example.com</div>
+    <div class="spacer"></div><div class="btn">Sign out</div><div class="btn warn">Delete account</div></div>
+    <figcaption><b><span class="id">S7</span>Profile</b>Update name and avatar. Delete account asks for confirmation and removes all of the player’s data.<span class="go">sign out → S2 · back → S3</span></figcaption></figure>
+</div>
+
+<h2>C. Lobby and proximity</h2>
+<p class="sub">Permissions are asked in context, only when the player first taps Host or Join (Bluetooth and Local Network). A Godot screen explains why before the iOS popup appears. The Host verifies a Bluetooth token for every joiner (ADR 0002).</p>
+<div class="grid">
+  <figure class="panel"><div class="phone"><div class="top"><span>‹ Before we start</span></div>
+    <div class="center"><div class="logo" style="width:40px;height:40px;border-radius:50%"></div><b style="font-size:12px">Find your friends</b>
+    <span>Bluetooth and local network let your phones find each other. They are only used for people in the same room.</span></div>
+    <div class="btn pri">Continue</div><div class="btn">Not now</div></div>
+    <figcaption><b><span class="id">S8</span>Permission pre-prompt</b>Shown once per permission. “Not now” returns to Home.<span class="go">Continue → S9 · Not now → S3</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone"><div class="top"><span>‹ Before we start</span></div><div class="center"><span style="color:var(--muted)">(Godot screen behind)</span></div>
+    <div class="dim"><div class="sheet"><b>“Co-op Game” would like to use Bluetooth</b><span>Used to find players near you.</span><div style="display:flex;gap:6px"><div class="btn" style="flex:1">Don’t allow</div><div class="btn pri" style="flex:1">OK</div></div></div></div></div>
+    <figcaption><b><span class="id">S9</span>iOS system popup</b>Native and not restyleable. If denied, S8 shows a link to Settings.<span class="go">Host → S10 · Join → S11 · denied → S8 + Settings</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone"><div class="top"><span>‹ Your game</span><span>3 / 10</span></div>
+    <div class="center" style="flex:0"><small>Join code</small><div class="code">K7QM</div></div>
+    <div class="row"><span>Sam (you)</span><span class="chip t">Tank</span></div>
+    <div class="row"><span>Alex</span><span class="chip d">Damager</span></div>
+    <div class="row"><span>Jordan</span><span class="chip h">Healer</span></div>
+    <div class="spacer"></div><small style="color:var(--muted)">Party size locks when you start.</small><div class="btn pri">Start Level</div></div>
+    <figcaption><b><span class="id">S10</span>Host Lobby</b>Shows the Join Code, who joined and each Role. Start is enabled when everyone is ready.<span class="go">Start → S13</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone"><div class="top"><span>‹ Join a game</span></div>
+    <small>Games near you</small>
+    <div class="row"><span>Sam’s game<br><small>3 players</small></span><div class="btn" style="padding:3px 8px">Join</div></div>
+    <div class="spacer"></div><small>Don’t see it? Enter the code</small>
+    <div class="field code" style="font-size:16px;text-align:center">_ _ _ _</div><div class="btn pri">Join with code</div></div>
+    <figcaption><b><span class="id">S11</span>Join</b>Bluetooth discovery fills the list. The code is the fallback when discovery is flaky.<span class="go">Join → S12</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone"><div class="top"><span>‹ Sam’s game</span><span>3 / 10</span></div>
+    <small>Your Role (from Loadout “Fireworks”)</small>
+    <div style="display:flex;gap:4px"><span class="chip d">Damager ✓</span><span class="chip ghost">Tank</span><span class="chip ghost">Healer</span></div>
+    <div class="row"><span>Sam</span><span class="chip t">Tank</span></div><div class="row"><span>Jordan</span><span class="chip h">Healer</span></div>
+    <div class="spacer"></div><div class="btn pri">I’m ready</div></div>
+    <figcaption><b><span class="id">S12</span>Player Lobby</b>Role defaults from the active Loadout. Duplicate Roles are allowed.<span class="go">Host starts → S13</span></figcaption></figure>
+</div>
+
+<h2>D. The Level</h2>
+<p class="sub">Landscape. Left stick moves, right stick aims and attacks, one button fires the auto-aimed ability. View is centered on the player and deliberately limited.</p>
+<div class="grid wide">
+  <figure class="panel"><div class="phone land"><div class="center"><b style="font-size:13px">Level 1</b><span>4 players · Party size locked</span><span class="code" style="font-size:30px">3</span></div></div>
+    <figcaption><b><span class="id">S13</span>Countdown</b>Party size is locked and difficulty scales. Everyone sees the same countdown.<span class="go">→ S14</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone land"><div class="hud">
+    <div class="bars"><div class="hp"><i style="width:80%"></i></div><div class="hp"><i style="width:55%"></i></div><div class="hp"><i style="width:90%"></i></div></div><div class="tag">FIGHT · 3:12</div>
+    <div class="zone"></div><div class="en" style="left:70%;top:30%"></div><div class="en" style="left:78%;top:42%"></div><div class="en arm" style="left:66%;top:62%"></div>
+    <div class="pl a"></div><div class="pl b"></div><div class="pl me"></div><div class="fog"></div>
+    <div class="stick l"></div><div class="stick r"></div><div class="abil">Blast</div></div></div>
+    <figcaption><b><span class="id">S14</span>Fight</b>My Damager is centered. The armored enemy (ring) needs a Tank’s armor-break before a blast works. The dashed circle is the Healer’s zone. Fog limits what I can see, so the Party calls things out.<span class="go">Downed → S15 · Breather → S16 · all Downed → S18 · boss down → S19 · player leaves → S17</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone land"><div class="hud">
+    <div class="bars"><div class="hp"><i style="width:0%"></i></div><div class="hp"><i style="width:55%"></i></div><div class="hp"><i style="width:90%"></i></div></div><div class="tag">YOU ARE DOWNED</div>
+    <div class="pl a" style="left:58%;top:46%"></div><div class="ring"></div><div class="pl me" style="opacity:.45"></div><div class="fog"></div>
+    <div class="abil" style="background:var(--muted)">—</div></div></div>
+    <figcaption><b><span class="id">S15</span>Downed and revive</b>Sticks are disabled. A teammate stands in the ring to revive. In a 2-player Party the survivor may revive or finish the phase, and the Downed player auto-revives when the phase ends.<span class="go">revived → S14</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone land"><div style="display:flex;gap:8px;flex:1">
+    <div style="flex:1.2;display:flex;flex-direction:column;gap:5px"><div class="top"><span>BREATHER · Checkpoint saved</span></div>
+      <div class="sheet" style="text-align:left"><small style="color:var(--muted)">Only you see this</small><span>“The boss’s shield breaks after two Tank shots. Tell the others.”</span></div></div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:5px"><small>Swap Role?</small><div style="display:flex;gap:4px"><span class="chip d">Damager ✓</span><span class="chip ghost">Tank</span><span class="chip ghost">Healer</span></div><div class="spacer"></div><div class="btn pri">Ready for Fight</div></div></div></div>
+    <figcaption><b><span class="id">S16</span>Breather</b>Calm phase and Checkpoint. Each player reads a private message and the Party plans in person. Roles can be swapped. The Level continues when everyone is ready.<span class="go">ready → S14</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone land"><div class="hud"><div class="tag">FIGHT · 5:40</div><div class="pl me"></div><div class="fog"></div>
+    <div class="dim"><div class="sheet" style="width:80%"><b>Alex moved out of range</b><span>Wait for them, or keep going without them?</span><div style="display:flex;gap:6px"><div class="btn pri" style="flex:1">Pause and wait</div><div class="btn" style="flex:1">Continue without them</div></div></div></div></div></div>
+    <figcaption><b><span class="id">S17</span>Proximity lost</b>Shown to the remaining players when someone leaves proximity.<span class="go">wait → paused until they return · continue → S14</span></figcaption></figure>
+
+  <figure class="panel"><div class="phone land"><div class="center"><b style="font-size:14px;color:var(--warn)">Level failed</b><span>Everyone was Downed.</span><span style="color:var(--muted)">Host lost? Any phone can host the restart.</span>
+    <div style="display:flex;gap:6px;width:80%"><div class="btn pri" style="flex:1">Restart from Breather</div><div class="btn" style="flex:1">Quit</div></div></div></div>
+    <figcaption><b><span class="id">S18</span>Level failed</b>Short Levels restart from the beginning instead. Quit saves a “Failed” Level Result.<span class="go">restart → S16 or S13 · quit → S3</span></figcaption></figure>
+</div>
+
+<h2>E. After the Level</h2>
+<div class="grid wide">
+  <figure class="panel"><div class="phone land"><div style="display:flex;gap:10px;flex:1">
+    <div class="center" style="flex:1"><b style="font-size:14px;color:var(--heal)">Level complete</b><span>4 players · 14:20</span><span class="chip ghost">⏳ Result will sync when online</span></div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:5px;justify-content:center"><div class="row"><span>Sam</span><span class="chip t">Tank</span></div><div class="row"><span>Alex</span><span class="chip d">Damager</span></div><div class="row"><span>Jordan</span><span class="chip h">Healer</span></div><div class="btn pri">Back to Home</div></div></div></div>
+    <figcaption><b><span class="id">S19</span>Level complete</b>Creates a Level Result on every phone. It uploads right away when online, or queues.<span class="go">→ S3 · result appears in S6</span></figcaption></figure>
+</div>
+</main>

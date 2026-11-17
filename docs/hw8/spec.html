@@ -1,0 +1,192 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Co-op Game Spec</title>
+<style>
+@page{size:Letter;margin:0.75in}
+*{box-sizing:border-box}
+body{font:11pt/1.5 -apple-system,"Helvetica Neue",Arial,sans-serif;color:#1d2321;margin:0}
+h1{font-size:24pt;line-height:1.15;margin:0 0 4pt}
+h2{font-size:16pt;margin:22pt 0 6pt;padding-bottom:4pt;border-bottom:2px solid #0f6b63;break-after:avoid}
+h3{font-size:13pt;margin:16pt 0 4pt;color:#0f6b63;break-after:avoid}
+h4{font-size:11pt;margin:12pt 0 3pt;break-after:avoid}
+p{margin:0 0 7pt}
+.sub{color:#5d6763;margin:0 0 14pt}
+code{font:9.5pt ui-monospace,Menlo,monospace;background:#eef2f0;padding:0 3pt;border-radius:3pt}
+ol,ul{margin:0 0 8pt;padding-left:22pt}li{margin-bottom:3pt}
+table{border-collapse:collapse;width:100%;font-size:9pt;line-height:1.35}
+th,td{border:1px solid #cfd5d1;padding:4pt 6pt;text-align:left;vertical-align:top}
+th{background:#e3efec}tr{break-inside:avoid}td.adr{white-space:nowrap}
+.box{border:1px solid #cfd5d1;border-left:4px solid #0f6b63;padding:8pt 10pt;margin:0 0 10pt;break-inside:avoid;background:#f7faf9}
+.pb{break-before:page}
+</style></head><body>
+<h1>Co-op Game Project Spec</h1>
+<p class="sub">HW 8, Project 2 (Option 2): spec draft with before/after notes. Working title; name and theme are deferred.</p>
+
+<h2>1. How the spec was produced</h2>
+<p>The spec came from the mattpocock/skills workflow, run inside Claude Code:</p>
+<ol>
+<li><strong>Setup:</strong> the setup skill configured the repo for a local-markdown issue tracker, the default triage labels, and a single-context glossary and ADR layout.</li>
+<li><strong>Grill:</strong> the grill-with-docs skill stress-tested the starting brief in rounds of numbered questions (Q1 to Q17), each with a recommended answer. Settled terms went into <code>GLOSSARY.md</code> immediately, and hard-to-reverse decisions became five ADRs.</li>
+<li><strong>To-spec:</strong> the to-spec skill turned the settled conversation into the spec in section 3, after the test seams were confirmed.</li>
+</ol>
+
+<h2>2. Before and after</h2>
+<h3>Before: the starting brief</h3>
+<div class="box"><strong>Decided:</strong> 2 to 10 in-person players, 10 to 20 minute Levels alternating Fights and Breathers, 2D top-down with two sticks and one ability button, three Roles, teamwork mechanics, restart rules, personal and cosmetic-only progression, strict proximity, iPhone first.<br><br>
+<strong>Proposed (to challenge):</strong> Godot 4 with a phone as ENet host; local network plus Bluetooth tokens; no backend at first; a SwiftUI shell for the class; a large MVP.<br><br>
+<strong>Open:</strong> name and theme, role numbers, revive timing, how lobbies form, host disconnects, accounts and cosmetics, iOS permissions UX, accessibility and monetization.</div>
+
+<h3>What changed after grilling</h3>
+<table>
+<tr><th style="width:15%">Topic</th><th style="width:24%">Before</th><th>After</th><th style="width:9%">Where</th></tr>
+<tr><td>Engine and networking</td><td>Godot 4, one phone is the Host over ENet</td><td>Kept. Apple Multipeer stays rejected (8-peer cap vs 10 players).</td><td class="adr">—</td></tr>
+<tr><td>App shell</td><td>SwiftUI shell for lobby, role select and profile</td><td>Godot-only app with small Swift plugins for BLE and permission prompts. The course allows any mobile stack, and embedding Godot in SwiftUI is fragile.</td><td class="adr">ADR 0003</td></tr>
+<tr><td>Backend</td><td>None at first; Supabase later</td><td>Supabase from the start. Option 2 requires full CRUD on meaningful data, hosted publicly.</td><td class="adr">ADR 0004</td></tr>
+<tr><td>Proximity</td><td>Local network plus Bluetooth token; UWB later</td><td>Defined as a convenience guard, not security. Friends and family, no stake. UWB deferred past MVP.</td><td class="adr">ADR 0002</td></tr>
+<tr><td>Host disconnect</td><td>Open question: migrate or fail?</td><td>Level fails and restarts from the last Checkpoint using state mirrored to every phone. Any phone can host the restart. No live migration.</td><td class="adr">ADR 0001</td></tr>
+<tr><td>Internet use</td><td>Not addressed</td><td>A Level never needs the internet. Level Results queue on the device and sync later.</td><td class="adr">ADR 0005</td></tr>
+<tr><td>Lobby formation</td><td>Open: host selects, auto-discovery, or join code</td><td>Host creates the Lobby. Players join by Bluetooth discovery or by typing a Join Code. Host verifies a Bluetooth token either way.</td><td class="adr">Spec</td></tr>
+<tr><td>Permissions UX</td><td>Open</td><td>Asked in context when a player first taps Host or Join, behind a Godot explanation screen. Settings link on denial.</td><td class="adr">Spec</td></tr>
+<tr><td>Accounts</td><td>Open</td><td>Email and password through Supabase Auth. Sign in with Apple deferred.</td><td class="adr">ADR 0004</td></tr>
+<tr><td>CRUD domain</td><td>Not defined</td><td>Profile, Loadout and Level Result with full CRUD, plus a read-only Cosmetic catalog and owned-Cosmetic ownership.</td><td class="adr">Spec</td></tr>
+<tr><td>MVP scope</td><td>One large MVP to confirm</td><td>Split into Milestone 0 (2 phones, Damager only, synced shooting, grunt, hardcoded connection), Milestone 1 (the MVP), then the course deliverable.</td><td class="adr">Spec</td></tr>
+<tr><td>Tuning values</td><td>Open: role numbers, revive and bleed-out timing</td><td>Deferred to Milestone 0 playtesting; not spec decisions.</td><td class="adr">Spec</td></tr>
+<tr><td>Out of scope</td><td>Open: accessibility, monetization, name and theme, how cosmetics are earned</td><td>All explicitly out of scope for this spec. Working title only.</td><td class="adr">Spec</td></tr>
+<tr><td>Vocabulary</td><td>Informal terms (team, lobby, round, class)</td><td>15 defined terms in GLOSSARY.md, such as Party, Level, Breather, Checkpoint, Role and Host.</td><td class="adr">Glossary</td></tr>
+<tr><td>Test strategy</td><td>None</td><td>Three seams: headless game simulation, data-layer CRUD, and a manual two-iPhone checklist.</td><td class="adr">Spec</td></tr>
+</table>
+
+<h2 class="pb">3. Final spec</h2>
+<h3>Problem Statement</h3>
+<p>Mobile games rarely create real in-person social play. Most co-op games are played remotely, isolated on each player&#x27;s own device, and have no natural stopping points. Close friends and family who are physically together have no action game designed for them: one where everyone plays on their own phone, depends on each other&#x27;s roles, and finishes in a short, satisfying session. They also lack a lightweight account layer for their identity, saved Loadouts and play history, without a persistent shared world that pulls them into solo grinding.</p>
+<h3>Solution</h3>
+<p>An iPhone-first, in-person-only co-op action game for a Party of 2-10 players who are physically together. Each player sees a 2D top-down view centered on their own character and plays with a left stick for movement, a right stick for aim and attack, and one auto-aimed ability button. A Level lasts 10-20 minutes and alternates intense Fights with calmer Breathers, during which the Party plans and each player sees a private message. Players pick complementary Roles (Damager, Support/Tank, Healer/Enhancer) and win through teamwork: armor-break then blast, positioning in healing zones, cooldown coordination, revives and split objectives. One phone is the authoritative Host on the local network, so a Level never needs the internet. A hosted Supabase backend stores each player&#x27;s Profile, Loadouts, owned Cosmetics and Level Results, with full create, read, update and delete.</p>
+<h3>User Stories</h3>
+<h4>Account and Profile</h4>
+<ol start="1">
+<li>As a new player, I want to create a Profile with email and password, so that my identity and Loadouts follow me across sessions.</li>
+<li>As a returning player, I want to sign in, so that I can reach my saved Loadouts and Level Results.</li>
+<li>As a player, I want to stay signed in between launches, so that I do not re-enter credentials each time friends gather.</li>
+<li>As a player, I want to edit my display name and avatar, so that my friends recognize me in the Lobby.</li>
+<li>As a player, I want to delete my Profile and all my data, so that I stay in control of my information.</li>
+<li>As a player, I want clear error messages for a wrong password or a duplicate email, so that I can recover quickly.</li>
+<li>As a player, I want to sign out, so that I can hand my phone to someone else safely.</li>
+<li>As a player with no internet, I want to still open the app and play a Level, so that a lack of signal never blocks game night.</li>
+</ol>
+<h4>Loadouts and Cosmetics</h4>
+<ol start="9">
+<li>As a player, I want to create a named Loadout of a preferred Role and equipped Cosmetics, so that I can set up quickly before each Level.</li>
+<li>As a player, I want to keep several Loadouts, so that I can switch between a Damager and a Healer setup.</li>
+<li>As a player, I want to rename a Loadout, so that I can tell them apart.</li>
+<li>As a player, I want to change a Loadout&#x27;s Role or Cosmetics, so that I can refine my setup.</li>
+<li>As a player, I want to delete a Loadout, so that my list stays tidy.</li>
+<li>As a player, I want to browse the Cosmetic catalog and see which Cosmetics I own, so that I know what I can equip.</li>
+<li>As a player, I want to equip only Cosmetics I own, so that the catalog stays meaningful.</li>
+<li>As a player, I want my Cosmetics to be purely visual, so that nobody has a gameplay advantage.</li>
+<li>As a player, I want my Loadout to be applied automatically when I join a Lobby, so that I am ready without extra taps.</li>
+</ol>
+<h4>Level Results</h4>
+<ol start="18">
+<li>As a player, I want each finished Level recorded with its Party size, Level, outcome and time, so that I can remember our runs.</li>
+<li>As a player, I want to browse my Level Result history, so that I can relive past sessions.</li>
+<li>As a player, I want to delete an individual Level Result, so that I can remove runs I do not want to keep.</li>
+<li>As a player who finishes a Level offline, I want my Level Result queued and uploaded later, so that nothing is lost.</li>
+<li>As a player, I want queued results to upload automatically when I am back online, so that I do not have to remember to sync.</li>
+<li>As a player, I want a visible indicator of unsynced results, so that I know the state of my history.</li>
+</ol>
+<h4>Lobby and Proximity</h4>
+<ol start="24">
+<li>As a player, I want to host a Lobby and see a Join Code, so that my friends can join.</li>
+<li>As a player, I want to see nearby Lobbies automatically, so that I can join with one tap.</li>
+<li>As a player, I want to type a Join Code when auto-discovery fails, so that I can still join.</li>
+<li>As a Host, I want to verify that joiners are physically nearby, so that the game stays in person.</li>
+<li>As a Host, I want to see who has joined and which Roles they have chosen, so that I can balance the Party.</li>
+<li>As a Host, I want to start the Level only when everyone is ready, so that nobody is left behind.</li>
+<li>As a player, I want the Party size locked when the Level starts, so that difficulty is scaled correctly.</li>
+<li>As a player, I want the Level&#x27;s difficulty and breadth to scale with the Party size, so that a 2-player and a 10-player Party both have a good experience.</li>
+<li>As a player, I want duplicate Roles allowed, so that friends can all choose the Role they like.</li>
+<li>As a player, I want to leave the Lobby before the Level starts, so that I can back out freely.</li>
+<li>As a player, I want the Bluetooth and Local Network permissions requested only when I tap Host or Join, so that I am not asked for things before I need them.</li>
+<li>As a player, I want a Godot screen explaining why a permission is needed before the iOS popup, so that I understand and grant it.</li>
+<li>As a player who denied a permission, I want a clear link to Settings, so that I can fix it.</li>
+</ol>
+<h4>Gameplay: Controls and Roles</h4>
+<ol start="37">
+<li>As a player, I want my view centered on my own character, so that I stay oriented.</li>
+<li>As a player, I want a left stick to move, so that I control my position precisely.</li>
+<li>As a player, I want a right stick to aim and attack, so that I can fight while moving.</li>
+<li>As a player, I want one auto-aimed ability button, so that my Role&#x27;s special move is easy to trigger.</li>
+<li>As a Damager, I want a medium-radius blast, so that I can burst enemies down after armor breaks.</li>
+<li>As a Support/Tank, I want high health and a wide armor-break and stun shot, so that I can open enemies for the Damagers.</li>
+<li>As a Healer/Enhancer, I want a heal or buff zone, so that teammates who stand in it are rewarded.</li>
+<li>As a Healer/Enhancer, I want to be fragile, so that protecting me is part of the teamwork.</li>
+<li>As a player, I want no collision between players, so that nobody gets stuck or blocked by a friend.</li>
+<li>As a player, I want no friendly fire, so that teamwork never punishes mistakes.</li>
+<li>As a player, I want a limited view of the map, so that I have to call out and coordinate what I see.</li>
+<li>As a player, I want ability cooldowns that matter across the Party, so that we plan who uses what and when.</li>
+</ol>
+<h4>Gameplay: Fights, Breathers and Failure</h4>
+<ol start="49">
+<li>As a Party, I want Levels of 10-20 minutes, so that we have a natural stopping point.</li>
+<li>As a Party, I want Fights that alternate with Breathers, so that the pacing has intense and calm moments.</li>
+<li>As a player, I want a boss Fight that demands the full Party&#x27;s coordination, so that Levels feel climactic.</li>
+<li>As a Party, I want armored enemies that must be armor-broken before a blast works, so that Roles depend on each other.</li>
+<li>As a player, I want to see a private message during each Breather, so that I have something to share and discuss with the Party.</li>
+<li>As a Party, I want to plan during a Breather, so that talking in person is part of the game.</li>
+<li>As a player, I want to swap my Role at a Breather, so that I can adapt to what the Party needs.</li>
+<li>As a player, I want to become Downed instead of dying outright, so that a teammate can save me.</li>
+<li>As a teammate, I want to revive a Downed player, so that the Party stays whole.</li>
+<li>As a 2-player Party survivor, I want to choose between reviving my partner or finishing the phase, so that I can pick the better risk.</li>
+<li>As a Downed player in a 2-player Party, I want to auto-revive when the phase ends, so that I am not stuck waiting.</li>
+<li>As a Party whose members are all Downed, I want the Level to fail, so that stakes are real.</li>
+<li>As a Party on a long Level, I want to restart from the last Checkpoint Breather, so that we do not repeat everything.</li>
+<li>As a Party on a short Level, I want to restart from the beginning, so that failure stays simple.</li>
+</ol>
+<h4>Disconnection and Resilience</h4>
+<ol start="63">
+<li>As a Party member, I want a popup if someone leaves proximity mid-Level, so that we can decide what to do.</li>
+<li>As a Party member, I want to choose pause-and-wait or continue-without-them, so that the group controls the outcome.</li>
+<li>As a Party whose Host phone drops, I want the Level to fail and restart from the last Checkpoint, so that we recover without complex migration.</li>
+<li>As a Party after a Host loss, I want any phone able to become the new Host, so that the dead phone does not end the night.</li>
+<li>As a Party, I want Checkpoint state mirrored to every phone, so that recovery does not depend on the lost Host.</li>
+</ol>
+<h3>Implementation Decisions</h3>
+<ul>
+<li><strong>App shape:</strong> one Godot 4 project exported to iOS, with every screen built in Godot, including splash, sign-in, home, Profile and Loadouts, Lobby and Role select. Swift is used only in small plugins for BLE token exchange and iOS permission prompts (ADR 0003). The course allows any mobile stack.</li>
+<li><strong>Game runtime:</strong> one phone is the authoritative Host and runs the game simulation; other phones send input and render state snapshots over ENet on the local network. Apple Multipeer is rejected because of its 8-peer cap versus 10 players.</li>
+<li><strong>Game simulation module:</strong> a headless-capable module owns Level state, Roles, enemies, armor, Downed and revive rules, Fights and Breathers, Checkpoints, and Party-size scaling. Its interface takes player input messages and produces state snapshots. It has no dependency on rendering or the network.</li>
+<li><strong>Lobby and proximity module:</strong> the Host creates a Lobby with a Join Code. Nearby phones appear via BLE discovery and can also join by typing the Join Code. The Host verifies a BLE token either way. Proximity is a convenience guard, not security (ADR 0002). UWB is deferred.</li>
+<li><strong>Permissions:</strong> Bluetooth and Local Network permissions are requested in context when the player first taps Host or Join, behind a Godot pre-prompt screen, with a Settings link on denial.</li>
+<li><strong>Failure and resilience:</strong> the Level fails on Host loss or when every player is Downed, and restarts from the last Checkpoint Breather, or from the beginning on short Levels. Checkpoint state is mirrored to every client and any phone can become Host for the restart; there is no live host migration (ADR 0001). When a player leaves proximity mid-Level, the remaining players choose pause-and-wait or continue-without-them.</li>
+<li><strong>Backend:</strong> hosted Supabase with Postgres, Auth (email and password) and auto-generated REST, called over HTTP from Godot (ADR 0004). Sign in with Apple is deferred.</li>
+<li><strong>Data model (persistent):</strong> Profile; Loadout (belongs to a Profile, holds a Role and equipped Cosmetics); Cosmetic (read-only catalog); Owned Cosmetic (join between Profile and Cosmetic); Level Result (belongs to a Profile). Runtime-only state (Party, Lobby, Level, Role assignments) is not persisted and is documented as a separate sketch.</li>
+<li><strong>CRUD:</strong> full create, read, update and delete on Profile, Loadout and Level Result. Cosmetics are read-only, with ownership rows created on unlock.</li>
+<li><strong>Offline behavior:</strong> a Level never needs the internet. Level Results queue on the device and upload when online; the UI shows unsynced state (ADR 0005).</li>
+<li><strong>Hosting deliverable:</strong> a README with the deploy URL, local run instructions, and placeholder environment variables and secrets for graders.</li>
+<li><strong>Milestones:</strong> M0 is 2 phones, Damager only, synced movement and shooting, a grunt enemy and a hardcoded connection, to prove networking and control feel. M1 is the MVP: proximity Lobby, 3 Roles, one Level with grunts, an armored enemy, revive and a boss. The course deliverable is the Supabase-backed Profile, Loadout and Level Result CRUD with a hosted URL. Role numbers and revive and bleed-out timing are tuned in M0 playtesting.</li>
+<li><strong>Early risk check:</strong> a throwaway BLE-token exchange spike between two iPhones, done before building the Lobby.</li>
+</ul>
+<h3>Testing Decisions</h3>
+<ul>
+<li><strong>What makes a good test:</strong> it exercises external behavior only, meaning inputs and observable state or data, never implementation details such as internal node structure or private functions.</li>
+<li><strong>Seam 1, headless game simulation:</strong> tests send player input messages to the Host&#x27;s simulation and assert on resulting snapshots, with no network and no rendering. They cover armor-break then blast, Downed and revive including the 2-player survivor choice and auto-revive, Checkpoint restarts, all-Downed failure, Party-size scaling, and Role swaps at Breathers.</li>
+<li><strong>Seam 2, data layer:</strong> tests call the data module for Profile, Loadout and Level Result create, read, update and delete against a local or throwaway Supabase project, plus the offline Level Result queue (queue offline, sync on reconnect). The UI is not involved.</li>
+<li><strong>Manual two-iPhone checklist, not automated:</strong> BLE token exchange, discovery and Join Code fallback, permission flows including denial, Host loss, and leaving proximity mid-Level.</li>
+<li><strong>Prior art:</strong> none yet, since this is a new codebase. The first tests set the pattern.</li>
+</ul>
+<h3>Out of Scope</h3>
+<ul>
+<li>Accessibility features and monetization (deferred).</li>
+<li>The game&#x27;s name and theme (working title only).</li>
+<li>Live host migration (ADR 0001).</li>
+<li>UWB distance checks (ADR 0002).</li>
+<li>Sign in with Apple, social login, and cosmetic earning rules.</li>
+<li>Any persistent shared world, and non-cosmetic progression.</li>
+<li>Android and cross-platform support (iPhone first).</li>
+<li>Spectating or remote play; the game is in-person only.</li>
+<li>Rendering and art polish beyond what Milestone 0 and Milestone 1 need.</li>
+</ul>
+<h3>Further Notes</h3>
+<ul>
+<li>Glossary terms (Party, Lobby, Level, Fight, Breather, Checkpoint, Role, Host, Downed, Proximity, Cosmetic, Profile, Loadout, Level Result, Join Code) are defined in <code>GLOSSARY.md</code>; ADRs 0001-0005 record the major decisions.</li>
+<li>HW 8 deliverables built from this spec: storyboard of the full flow (launch, sign-in, home, Loadouts, Lobby, a Level with a Fight and a Breather, end screen), a persistent-data ERD with a runtime-state sketch, and a Godot navigation shell with stubbed screens.</li>
+</ul>
+</body></html>

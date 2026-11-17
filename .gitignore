@@ -1,0 +1,14 @@
+.godot/
+*.translation
+export_presets.cfg
+.DS_Store
+build/
+
+# Generated iOS export output, in case an export lands outside build/ again
+*.ipa
+*.xcarchive
+*.xcframework/
+*.xcodeproj/
+game/*.pck
+game/Co-op Game/
+game/PrivacyInfo.xcprivacy
