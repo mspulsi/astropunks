@@ -12,3 +12,6 @@ build/
 game/*.pck
 game/Co-op Game/
 game/PrivacyInfo.xcprivacy
+
+# Local Supabase config (real project URL and key)
+game/supabase.cfg

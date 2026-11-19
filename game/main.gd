@@ -63,7 +63,8 @@ func _show(screen: String, args: Dictionary) -> void:
 ## Visits every screen once and exercises the stub store, then quits.
 ## Run: Godot --headless --path game -- --smoke
 func _smoke() -> void:
-	Store.sign_in("sam@example.com", "pw")
+	Store.signed_in = true  # skip the network: the smoke test only checks screens build
+	Store.profile = {"display_name": "Smoke", "email": "smoke@example.com"}
 	var first_id: int = Store.loadouts[0]["id"]
 	var plan := [
 		["splash", {}], ["sign_in", {}], ["home", {}], ["loadouts", {}],

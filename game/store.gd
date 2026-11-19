@@ -1,13 +1,16 @@
 extends Node
-## Stub data standing in for Supabase (ADR 0004) so the screens work before the
-## backend is wired up. Replace the bodies with HTTP calls; keep the signatures.
+## App-wide state the screens read. Account and Profile go through the Backend
+## (hosted Supabase, ADR 0004). Loadouts, Cosmetics and Level Results are still
+## stub data until tickets 03 and 04; keep their signatures when replacing them.
 
 signal changed
 
 const ROLES := ["Damager", "Support/Tank", "Healer/Enhancer"]
 
+var backend: Backend
 var signed_in := false
-var profile := {"display_name": "Sam", "email": "sam@example.com"}
+## The signed-in player's Profile: {id, display_name, avatar, email}.
+var profile := {"display_name": "", "email": ""}
 var cosmetics := [
 	{"id": 1, "name": "Ember trail", "owned": true},
 	{"id": 2, "name": "Neon outline", "owned": true},
@@ -26,43 +29,60 @@ var results := [
 var _next_id := 100
 
 
+func _ready() -> void:
+	backend = Backend.new()
+	add_child(backend)
+
+
+# --- Account (coroutines: use await; they return "" or an error message) -----
+
+## Restores a saved session at launch. Works offline with the cached Profile.
+func restore() -> void:
+	if backend.is_configured():
+		await backend.restore_session()
+	_sync()
+
+
 func sign_in(email: String, password: String) -> String:
-	if email.strip_edges() == "" or password == "":
-		return "Enter your email and password."
-	if not "@" in email:
-		return "That email doesn't look right."
-	signed_in = true
-	profile["email"] = email.strip_edges()
-	changed.emit()
-	return ""
+	var r := await backend.sign_in(email, password)
+	_sync()
+	return r["error"]
 
 
 func create_account(display_name: String, email: String, password: String) -> String:
-	if display_name.strip_edges() == "":
-		return "Pick a display name."
-	var err := sign_in(email, password)
-	if err == "":
-		profile["display_name"] = display_name.strip_edges()
-		changed.emit()
-	return err
+	var r := await backend.sign_up(display_name, email, password)
+	_sync()
+	return r["error"]
 
 
 func sign_out() -> void:
-	signed_in = false
-	changed.emit()
+	await backend.sign_out()
+	_sync()
 
 
-func delete_account() -> void:
-	signed_in = false
+func delete_account() -> String:
+	var r := await backend.delete_account()
+	if r["error"] != "":
+		return r["error"]
 	loadouts.clear()
 	results.clear()
+	_sync()
+	return ""
+
+
+func update_profile(display_name: String) -> String:
+	var r := await backend.update_profile({"display_name": display_name})
+	_sync()
+	return r["error"]
+
+
+func _sync() -> void:
+	signed_in = backend.is_signed_in()
+	profile = backend.profile() if signed_in else {"display_name": "", "email": ""}
 	changed.emit()
 
 
-func update_profile(display_name: String) -> void:
-	profile["display_name"] = display_name.strip_edges()
-	changed.emit()
-
+# --- Loadouts and Level Results (stub data) ------------------------------------
 
 func find_loadout(id: int) -> Dictionary:
 	for l in loadouts:

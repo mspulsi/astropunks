@@ -21,6 +21,9 @@ func build() -> void:
 	var s := label("Play together. In person.", true)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
-	await get_tree().create_timer(0.8).timeout
+	var min_time := get_tree().create_timer(0.8)
+	await Store.restore()
+	if min_time.time_left > 0.0:
+		await min_time.timeout
 	if is_inside_tree():
 		navigate.emit("home" if Store.signed_in else "sign_in", {"_root": true})

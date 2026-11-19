@@ -1,5 +1,5 @@
 extends Screen
-## S2. Sign in or create an account (stub until Supabase Auth, ADR 0004).
+## S2. Sign in or create an account (Supabase Auth, ADR 0004).
 
 var _creating := false
 var _name: LineEdit
@@ -45,12 +45,26 @@ func _refresh() -> void:
 
 
 func _on_submit() -> void:
+	_error.text = ""
+	_set_busy(true)
 	var err: String
 	if _creating:
-		err = Store.create_account(_name.text, _email.text, _password.text)
+		err = await Store.create_account(_name.text, _email.text, _password.text)
 	else:
-		err = Store.sign_in(_email.text, _password.text)
+		err = await Store.sign_in(_email.text, _password.text)
+	if not is_inside_tree():
+		return
+	_set_busy(false)
 	if err != "":
 		_error.text = err
 		return
 	navigate.emit("home", {"_root": true})
+
+
+func _set_busy(busy: bool) -> void:
+	_submit.disabled = busy
+	_toggle.disabled = busy
+	if busy:
+		_submit.text = "Creating account…" if _creating else "Signing in…"
+	else:
+		_submit.text = "Create account" if _creating else "Sign in"

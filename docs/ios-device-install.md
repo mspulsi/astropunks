@@ -41,4 +41,8 @@ xcodebuild -project "build/ios/Co-op Game.xcodeproj" -scheme "Co-op Game" \
 
 Alternatively, open `build/ios/Co-op Game.xcodeproj` in Xcode, choose the phone as the run destination, and press Run (⌘R).
 
+If the install fails with **"developer mode is not enabled"** or the phone shows as `unavailable`, Developer Mode has switched itself off (this can happen after an iOS update or a restart). Turn it on again under **Settings → Privacy & Security → Developer Mode**, then unlock the phone.
+
+If the export seems to hang, look for a hidden macOS **keychain prompt** ("codesign wants to access key…"). Enter your Mac login password and click **Always Allow**.
+
 If the phone shows **Untrusted Developer**, go to **Settings → General → VPN & Device Management** and trust the developer account.

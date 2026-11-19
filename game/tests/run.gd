@@ -3,6 +3,8 @@ extends SceneTree
 ##   godot --headless --path game -s res://tests/run.gd
 ## Exits with 0 when everything passes, 1 otherwise. A script error inside a
 ## test (which aborts it silently in GDScript) also counts as a failure.
+## Tests may be coroutines (they are awaited) and may skip themselves.
+## Run a subset (substring of file or test name):  ... -s res://tests/run.gd -- --only=<text>
 
 const DIR := "res://tests/"
 
@@ -26,10 +28,16 @@ class ErrorCatcher extends Logger:
 
 
 func _initialize() -> void:
+	await process_frame  # let the tree start, so tests can use nodes such as HTTPRequest
 	var catcher := ErrorCatcher.new()
 	OS.add_logger(catcher)
 	var passed := 0
 	var failed := 0
+	var skipped := 0
+	var only := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--only="):
+			only = arg.trim_prefix("--only=")
 	var files := Array(DirAccess.get_files_at(DIR)).filter(
 		func(f: String) -> bool: return f.begins_with("test_") and f.ends_with(".gd"))
 	files.sort()
@@ -37,11 +45,16 @@ func _initialize() -> void:
 		var script: GDScript = load(DIR + file)
 		for method: Dictionary in script.get_script_method_list():
 			var test_name: String = method["name"]
-			if not test_name.begins_with("test_"):
+			if not test_name.begins_with("test_") or (only != "" and not only in file + " " + test_name):
 				continue
 			catcher.take()
 			var case: Object = script.new()
-			case.call(test_name)
+			await case.call(test_name)
+			if case.skipped != "":
+				skipped += 1
+				print("  skip  %s  %s  (%s)" % [file, test_name, case.skipped])
+				catcher.take()
+				continue
 			var problems: Array[String] = []
 			problems.append_array(case.failures)
 			problems.append_array(catcher.take())
@@ -54,5 +67,5 @@ func _initialize() -> void:
 				for message in problems:
 					print("          ", message)
 	OS.remove_logger(catcher)
-	print("\n%d passed, %d failed" % [passed, failed])
+	print("\n%d passed, %d failed, %d skipped" % [passed, failed, skipped])
 	quit(1 if failed > 0 else 0)

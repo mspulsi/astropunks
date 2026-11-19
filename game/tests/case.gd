@@ -3,6 +3,13 @@ extends RefCounted
 ## failed checks are collected in `failures` and reported by run.gd.
 
 var failures: Array[String] = []
+## Set to a reason to report the test as skipped instead of passed or failed.
+var skipped := ""
+
+
+## The running SceneTree, for tests that need nodes (e.g. HTTP requests).
+func tree() -> SceneTree:
+	return Engine.get_main_loop() as SceneTree
 
 
 func check(condition: bool, message: String) -> void:
