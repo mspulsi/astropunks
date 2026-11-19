@@ -13,6 +13,9 @@ func build() -> void:
 	join.custom_minimum_size.y = 72
 	join.pressed.connect(func(): navigate.emit("permission", {"next": "join"}))
 	root.add_child(join)
+	var practice := button("Practice solo")
+	practice.pressed.connect(func(): navigate.emit("level", {"role": "damager"}))
+	root.add_child(practice)
 	root.add_child(spacer())
 	for item in [["Loadouts", "loadouts"], ["Level history", "history"], ["Profile", "profile"]]:
 		var b := button(item[0] + "  ›")

@@ -117,6 +117,10 @@ func test_players_cannot_see_or_change_other_profiles() -> void:
 		return
 	var a := await _new_player("Alice")
 	var b := await _new_player("Bob")
+	if not (a.is_signed_in() and b.is_signed_in()):
+		await a.delete_account()
+		await b.delete_account()
+		return  # sign-up failed (reported above), so there is nothing to compare
 	var bob_id: String = b.profile().get("id", "")
 
 	var seen := await a.rest(HTTPClient.METHOD_GET, "profiles?select=id")

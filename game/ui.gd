@@ -10,6 +10,36 @@ const MUTED := Color("9aa6a1")
 const ACCENT := Color("0f6b63")
 const WARN := Color("ff8a80")
 const ROLE_COLORS := [Color("f08a52"), Color("6f9ce6"), Color("58c27a")]
+const ENEMY := Color("d9534f")
+
+## Design sizes (portrait). Phones lay out at iPhone points; tablets get a larger
+## canvas so the UI keeps a normal size instead of being blown up.
+const PHONE_SIZE := Vector2i(390, 844)
+const TABLET_SIZE := Vector2i(820, 1180)
+
+
+## True on iPads (and on desktop when run with `-- --tablet`).
+static func is_tablet() -> bool:
+	if "--tablet" in OS.get_cmdline_user_args():
+		return true
+	if not OS.has_feature("mobile"):
+		return false
+	var s := DisplayServer.screen_get_size()
+	return minf(s.x, s.y) / maxf(s.x, s.y) > 0.6
+
+
+## Switches the whole app between portrait (menus) and landscape (Levels).
+static func set_landscape(landscape: bool) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var base := TABLET_SIZE if is_tablet() else PHONE_SIZE
+	tree.root.content_scale_size = Vector2i(base.y, base.x) if landscape else base
+	if OS.has_feature("mobile"):
+		DisplayServer.screen_set_orientation(
+			DisplayServer.SCREEN_SENSOR_LANDSCAPE if landscape else DisplayServer.SCREEN_PORTRAIT)
+	elif DisplayServer.get_name() != "headless":
+		var w := DisplayServer.window_get_size()
+		if (w.x > w.y) != landscape:
+			DisplayServer.window_set_size(Vector2i(w.y, w.x))
 
 
 static func flat(bg: Color, border := Color.TRANSPARENT, border_width := 0) -> StyleBoxFlat:

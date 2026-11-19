@@ -29,7 +29,7 @@ func _rebuild() -> void:
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_child(label(l["name"]))
-		var role := label(Store.ROLES[l["role"]], false, 14)
+		var role := label(Store.ROLES[l["role"]], false, 14, false)
 		role.add_theme_color_override("font_color", UI.ROLE_COLORS[l["role"]])
 		info.add_child(role)
 		row.add_child(info)

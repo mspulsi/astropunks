@@ -14,6 +14,9 @@ const SCREENS := {
 	"permission": preload("res://screens/permission.gd"),
 	"lobby_host": preload("res://screens/lobby_host.gd"),
 	"join": preload("res://screens/join.gd"),
+	"lobby_player": preload("res://screens/lobby_player.gd"),
+	"level": preload("res://level/level.gd"),
+	"level_end": preload("res://screens/level_end.gd"),
 }
 
 var _stack: Array = []  # entries are [name, args]
@@ -21,15 +24,53 @@ var _current: Screen
 
 
 func _ready() -> void:
+	UI.set_landscape(false)
 	theme = UI.make_theme()
 	var bg := ColorRect.new()
 	bg.color = UI.BG
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	if "--smoke" in OS.get_cmdline_user_args():
+	var user_args := OS.get_cmdline_user_args()
+	if "--smoke" in user_args:
 		_smoke()
-	else:
-		_go("splash")
+		return
+	for arg in user_args:
+		if arg.begins_with("--screen="):
+			_open_for_capture(arg.trim_prefix("--screen="), "--demo" in user_args)
+			return
+	_go("splash")
+
+
+## Developer aid for screenshots and recordings: opens one screen directly with
+## a sample signed-in Profile, e.g.  -- --screen=level --demo
+## With --demo the Level is played by a bot. With --capture=<png> --after=<s>
+## it saves a screenshot after that many seconds and quits.
+func _open_for_capture(screen: String, demo: bool) -> void:
+	var capture := ""
+	var after := 2.0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--capture="):
+			capture = arg.trim_prefix("--capture=")
+		elif arg.begins_with("--after="):
+			after = arg.trim_prefix("--after=").to_float()
+	if capture != "":
+		get_tree().create_timer(after).timeout.connect(func():
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(capture)
+			get_tree().quit())
+	Store.signed_in = true
+	Store.profile = {"display_name": "Sam", "email": "sam@example.com"}
+	var args := {"demo": demo}
+	match screen:
+		"loadout_edit":
+			args["id"] = Store.loadouts[0]["id"]
+		"permission":
+			args["next"] = "lobby_host"
+		"level_end":
+			args.merge({"outcome": "won", "time": 312.0, "waves": 3, "waves_cleared": 3, "kills": 16, "party_size": 1})
+	_go("home", {"_root": true})
+	if screen != "home":
+		_go(screen, args)
 
 
 func _go(screen: String, args: Dictionary = {}) -> void:
@@ -70,6 +111,9 @@ func _smoke() -> void:
 		["splash", {}], ["sign_in", {}], ["home", {}], ["loadouts", {}],
 		["loadout_edit", {"id": first_id}], ["history", {}], ["profile", {}],
 		["permission", {"next": "lobby_host"}], ["lobby_host", {}], ["join", {}],
+		["lobby_player", {}], ["level", {}],
+		["level_end", {"outcome": "won", "time": 312.0, "waves": 3, "waves_cleared": 3, "kills": 16}],
+		["home", {}],
 	]
 	for step in plan:
 		_go(step[0], step[1])

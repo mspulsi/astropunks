@@ -7,21 +7,33 @@ extends RefCounted
 ##
 ##   var sim := Simulation.new([{"id": 1, "role": "damager"}])
 ##   sim.spawn_enemy("grunt", Vector2(300, 0))
-##   sim.set_input(1, {"move": Vector2.RIGHT, "aim": Vector2.UP, "ability": true})
+##   sim.set_input(1, {"move": Vector2.RIGHT, "aim": Vector2.UP, "attack": true})
 ##   sim.step()
 ##   var snap := sim.snapshot()
 ##
 ## Input message (every key optional; latest value is kept until replaced):
 ##   move: Vector2     left stick, clamped to length 1
 ##   aim: Vector2      right stick; sets facing when past the dead zone
+##   attack: bool      held: fire the Role's basic attack along the facing
 ##   ability: bool     one press fires the Role's ability once, if ready
 ##
 ## Snapshot (plain Variants, safe to send over the network):
 ##   tick: int
 ##   players: [{id, role, position, facing, health, max_health, downed, ability_cooldown}]
 ##   enemies: [{id, kind, position, health, max_health}]
-##   events:  things that happened during the latest step, e.g.
-##            {type: "blast", player, position, radius}, {type: "downed", player}
+##   level:   {phase: "fight" | "breather" | "done", wave, waves, breather_left,
+##             outcome: "" | "won" | "failed", time}
+##   events:  things that happened during the latest step:
+##            {type: "shot", player, from, to, hit (enemy id or -1)}
+##            {type: "blast", player, position, radius}
+##            {type: "killed", enemy, position}
+##            {type: "downed", player}
+##            {type: "wave", wave}
+##
+## Level definition (optional, see Tuning.LEVELS): waves, grunts_per_extra_player,
+## breather, spawn_distance, arena. Without one, nothing spawns on its own.
+## The Level fails when every player is Downed and is won when the last wave
+## is cleared. The outcome is reported; stepping further changes nothing about it.
 
 const Tuning := preload("res://sim/tuning.gd")
 
@@ -34,16 +46,24 @@ var _players: Array[PlayerState] = []
 var _enemies: Array[EnemyState] = []
 var _next_enemy_id := 1
 var _events: Array[Dictionary] = []
+var _level := {}
+var _wave := 0
+var _phase := "fight"
+var _breather_left := 0.0
+var _outcome := ""
+var _rng := RandomNumberGenerator.new()
 
 
 ## party: one entry per player, {id: int, role: String, position: Vector2 (optional)}.
-## Roles are the keys of Tuning.ROLES.
-func _init(party: Array) -> void:
+## Roles are the keys of Tuning.ROLES. level: a Level definition (see above).
+func _init(party: Array, level := {}) -> void:
 	assert(party.size() >= 1 and party.size() <= Tuning.MAX_PARTY, "Party must have 1-%d players" % Tuning.MAX_PARTY)
 	for entry: Dictionary in party:
 		var role: String = entry.get("role", "damager")
 		assert(Tuning.ROLES.has(role), "Unknown role: %s" % role)
 		_players.append(PlayerState.new(entry["id"], role, entry.get("position", Vector2.ZERO)))
+	_level = level
+	_rng.seed = level.get("seed", 1)
 
 
 ## Adds an enemy (a Host-side command, used by Level scripting and tests).
@@ -68,6 +88,8 @@ func set_input(player_id: int, input: Dictionary) -> void:
 	var aim: Variant = input.get("aim")
 	if aim is Vector2:
 		p.aim = aim
+	if input.get("attack") is bool:
+		p.attacking = input["attack"]
 	if input.get("ability") is bool and input["ability"]:
 		p.ability_pressed = true
 
@@ -76,13 +98,18 @@ func set_input(player_id: int, input: Dictionary) -> void:
 func step() -> void:
 	_tick += 1
 	_events.clear()
+	if _tick == 1:
+		_start_next_wave()
 	for p in _players:
 		_update_player(p)
 	for i in range(_enemies.size() - 1, -1, -1):
-		if _enemies[i].health <= 0.0:
+		var dead := _enemies[i]
+		if dead.health <= 0.0:
+			_events.append({"type": "killed", "enemy": dead.id, "position": dead.position})
 			_enemies.remove_at(i)
 	for e in _enemies:
 		_update_enemy(e)
+	_update_level()
 
 
 func snapshot() -> Dictionary:
@@ -99,26 +126,55 @@ func snapshot() -> Dictionary:
 			"id": e.id, "kind": e.kind, "position": e.position,
 			"health": e.health, "max_health": e.max_health,
 		})
-	return {"tick": _tick, "players": players, "enemies": enemies, "events": _events.duplicate(true)}
+	var level := {
+		"phase": _phase, "wave": _wave, "waves": _waves().size(),
+		"breather_left": _breather_left, "outcome": _outcome, "time": _tick * DT,
+	}
+	return {"tick": _tick, "players": players, "enemies": enemies, "level": level, "events": _events.duplicate(true)}
 
 
 # --- rules -------------------------------------------------------------------
 
 func _update_player(p: PlayerState) -> void:
 	p.cooldown = _tick_down(p.cooldown)
+	p.attack_cooldown = _tick_down(p.attack_cooldown)
 	var pressed := p.ability_pressed
 	p.ability_pressed = false
 	if p.is_downed():
 		return
-	p.position += p.move * p.speed * DT
+	p.position = _clamp_to_arena(p.position + p.move * p.speed * DT, Tuning.PLAYER_RADIUS)
 	if p.aim.length() > Tuning.AIM_DEADZONE:
 		p.facing = p.aim.normalized()
 	elif p.move.length() > Tuning.AIM_DEADZONE:
 		p.facing = p.move.normalized()
+	if p.attacking and p.attack_cooldown == 0.0:
+		_shoot(p)
 	if pressed and p.cooldown == 0.0:
 		match p.ability:
 			"blast":
 				_blast(p)
+
+
+## Basic attack: a hitscan shot along the facing that hits the first enemy
+## on the line within range. Passes through players (no friendly fire).
+func _shoot(p: PlayerState) -> void:
+	var a: Dictionary = p.attack
+	p.attack_cooldown = a["interval"]
+	var hit: EnemyState = null
+	var hit_along: float = a["range"]
+	for e in _enemies:
+		var along := (e.position - p.position).dot(p.facing)
+		if along < 0.0 or along > hit_along + e.radius:
+			continue
+		if absf((e.position - p.position).cross(p.facing)) <= e.radius:
+			hit = e
+			hit_along = maxf(along - e.radius, 0.0)
+	if hit != null:
+		hit.health = maxf(hit.health - a["damage"], 0.0)
+	_events.append({
+		"type": "shot", "player": p.id, "from": p.position,
+		"to": p.position + p.facing * hit_along, "hit": hit.id if hit != null else -1,
+	})
 
 
 ## Damager ability: auto-aimed at the nearest enemy in range, damages every
@@ -148,13 +204,73 @@ func _update_enemy(e: EnemyState) -> void:
 	var to_target := target.position - e.position
 	var gap := to_target.length() - reach
 	if gap > 0.0:
-		e.position += to_target.normalized() * minf(e.speed * DT, gap)
+		e.position = _clamp_to_arena(e.position + to_target.normalized() * minf(e.speed * DT, gap), e.radius)
 	if e.position.distance_to(target.position) <= reach + 0.01 and e.attack_cooldown == 0.0:
 		e.attack_cooldown = e.attack_interval
 		target.health = maxf(target.health - e.contact_damage, 0.0)
 		if target.is_downed():
 			target.move = Vector2.ZERO
+			target.attacking = false
 			_events.append({"type": "downed", "player": target.id})
+
+
+# --- Level: waves, Breathers, outcome -----------------------------------------
+
+func _waves() -> Array:
+	return _level.get("waves", [])
+
+
+func _update_level() -> void:
+	if _outcome != "":
+		return
+	if _players.all(func(p: PlayerState) -> bool: return p.is_downed()):
+		_finish("failed")
+		return
+	if _waves().is_empty():
+		return
+	if _phase == "fight" and _enemies.is_empty():
+		if _wave >= _waves().size():
+			_finish("won")
+		else:
+			_phase = "breather"
+			_breather_left = _level.get("breather", 0.0)
+	elif _phase == "breather":
+		_breather_left = _tick_down(_breather_left)
+		if _breather_left == 0.0:
+			_start_next_wave()
+
+
+func _start_next_wave() -> void:
+	if _wave >= _waves().size():
+		return
+	_wave += 1
+	_phase = "fight"
+	_breather_left = 0.0
+	var count: int = _waves()[_wave - 1].get("grunts", 0) \
+		+ _level.get("grunts_per_extra_player", 0) * (_players.size() - 1)
+	var center := Vector2.ZERO
+	for p in _players:
+		center += p.position
+	center /= _players.size()
+	var distance: float = _level.get("spawn_distance", 500.0)
+	var start := _rng.randf() * TAU
+	for i in count:
+		var angle := start + TAU * i / count + _rng.randf_range(-0.2, 0.2)
+		spawn_enemy("grunt", _clamp_to_arena(center + Vector2.from_angle(angle) * distance, Tuning.ENEMIES["grunt"]["radius"]))
+	_events.append({"type": "wave", "wave": _wave})
+
+
+func _finish(outcome: String) -> void:
+	_outcome = outcome
+	_phase = "done"
+	_breather_left = 0.0
+
+
+func _clamp_to_arena(pos: Vector2, radius: float) -> Vector2:
+	if not _level.has("arena"):
+		return pos
+	var half: Vector2 = _level["arena"] / 2.0 - Vector2(radius, radius)
+	return pos.clamp(-half, half)
 
 
 # --- queries -----------------------------------------------------------------
@@ -199,6 +315,9 @@ class PlayerState:
 	var speed: float
 	var ability: String
 	var cooldown := 0.0
+	var attack: Dictionary
+	var attack_cooldown := 0.0
+	var attacking := false
 	var move := Vector2.ZERO
 	var aim := Vector2.ZERO
 	var ability_pressed := false
@@ -212,6 +331,7 @@ class PlayerState:
 		health = max_health
 		speed = stats["speed"]
 		ability = stats["ability"]
+		attack = stats["attack"]
 
 	func is_downed() -> bool:
 		return health <= 0.0

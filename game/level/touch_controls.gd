@@ -1,0 +1,153 @@
+extends Control
+## Twin-stick touch controls (multi-touch). Touch anywhere on the left half to
+## get a floating move stick; anywhere on the right half for the aim stick,
+## which fires the basic attack while pushed past ATTACK_THRESHOLD. The round
+## button fires the auto-aimed ability. Mouse works through Godot's touch
+## emulation; on desktop WASD moves, arrow keys aim and fire, Space is the ability.
+## Call read_input() once per simulation tick.
+
+const STICK_RADIUS := 64.0
+const ATTACK_THRESHOLD := 0.35
+const ABILITY_RADIUS := 46.0
+
+## Screen rects (in this control's coordinates) where touches are left to the GUI.
+var blocked_rects: Array[Rect2] = []
+## 0 when the ability is ready, up to 1 right after use.
+var ability_cooldown_fraction := 0.0
+var ability_label := "BLAST"
+var ability_enabled := true
+
+var _fingers := {}  # touch index -> "move" | "aim" | "ability"
+var _base := {"move": Vector2.ZERO, "aim": Vector2.ZERO}
+var _knob := {"move": Vector2.ZERO, "aim": Vector2.ZERO}
+var _active := {"move": false, "aim": false}
+var _ability_pressed := false
+var _ability_held := false
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+## The current input message for the simulation. The ability press is one-shot.
+func read_input() -> Dictionary:
+	var move := _stick("move")
+	var aim := _stick("aim")
+	var keys_move := _keys(KEY_A, KEY_D, KEY_W, KEY_S)
+	var keys_aim := _keys(KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN)
+	if move == Vector2.ZERO:
+		move = keys_move
+	if aim == Vector2.ZERO:
+		aim = keys_aim
+	var pressed := _ability_pressed or Input.is_key_pressed(KEY_SPACE)
+	_ability_pressed = false
+	return {
+		"move": move,
+		"aim": aim,
+		"attack": aim.length() > ATTACK_THRESHOLD,
+		"ability": pressed and ability_enabled,
+	}
+
+
+## Current aim stick vector, for the aim guide.
+func aim_vector() -> Vector2:
+	var a := _stick("aim")
+	return a if a != Vector2.ZERO else _keys(KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN)
+
+
+func _keys(left: Key, right: Key, up: Key, down: Key) -> Vector2:
+	var v := Vector2(
+		float(Input.is_key_pressed(right)) - float(Input.is_key_pressed(left)),
+		float(Input.is_key_pressed(down)) - float(Input.is_key_pressed(up)))
+	return v.normalized()
+
+
+func _stick(which: String) -> Vector2:
+	if not _active[which]:
+		return Vector2.ZERO
+	return ((_knob[which] - _base[which]) / STICK_RADIUS).limit_length(1.0)
+
+
+func _ability_center() -> Vector2:
+	return Vector2(size.x - 84.0, size.y * 0.42)
+
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventScreenTouch or event is InputEventScreenDrag):
+		return
+	var local_event = make_input_local(event)  # touch or drag; both have .position
+	var local: Vector2 = local_event.position
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			for r in blocked_rects:
+				if r.has_point(local):
+					return
+			var role: String
+			if local.distance_to(_ability_center()) <= ABILITY_RADIUS * 1.2:
+				role = "ability"
+				_ability_pressed = true
+				_ability_held = true
+			else:
+				role = "move" if local.x < size.x / 2.0 else "aim"
+				if _active[role]:
+					return  # that stick already has a finger
+				_active[role] = true
+				_base[role] = local
+				_knob[role] = local
+			_fingers[touch.index] = role
+			get_viewport().set_input_as_handled()
+		elif _fingers.has(touch.index):
+			var role: String = _fingers[touch.index]
+			_fingers.erase(touch.index)
+			if role == "ability":
+				_ability_held = false
+			else:
+				_active[role] = false
+			get_viewport().set_input_as_handled()
+	else:
+		var drag := event as InputEventScreenDrag
+		var role: String = _fingers.get(drag.index, "")
+		if role == "move" or role == "aim":
+			_knob[role] = local
+			# Let the base follow a finger that drags far, so the stick never "runs out".
+			var off: Vector2 = _knob[role] - _base[role]
+			if off.length() > STICK_RADIUS * 1.5:
+				_base[role] = _knob[role] - off.normalized() * STICK_RADIUS * 1.5
+			get_viewport().set_input_as_handled()
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+
+func _draw() -> void:
+	var rest := {
+		"move": Vector2(130.0, size.y - 110.0),
+		"aim": Vector2(size.x - 230.0, size.y - 110.0),
+	}
+	for which in ["move", "aim"]:
+		var base: Vector2 = _base[which] if _active[which] else rest[which]
+		var knob: Vector2 = base + _stick(which) * STICK_RADIUS
+		var alpha := 0.55 if _active[which] else 0.22
+		draw_circle(base, STICK_RADIUS, Color(1, 1, 1, alpha * 0.25))
+		draw_arc(base, STICK_RADIUS, 0, TAU, 48, Color(1, 1, 1, alpha), 2.0)
+		var knob_color := Color(UI.WARN, alpha + 0.2) if which == "aim" and _stick("aim").length() > ATTACK_THRESHOLD \
+			else Color(1, 1, 1, alpha + 0.2)
+		draw_circle(knob, 26.0, knob_color)
+	var font := get_theme_default_font()
+	draw_string(font, rest["move"] + Vector2(-40, STICK_RADIUS + 26), "MOVE", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, Color(1, 1, 1, 0.35))
+	draw_string(font, rest["aim"] + Vector2(-50, STICK_RADIUS + 26), "AIM + FIRE", HORIZONTAL_ALIGNMENT_CENTER, 100, 13, Color(1, 1, 1, 0.35))
+
+	var c := _ability_center()
+	var ready := ability_enabled and ability_cooldown_fraction <= 0.0
+	var fill := UI.ROLE_COLORS[0] if ready else UI.CARD
+	if _ability_held:
+		fill = fill.lightened(0.25)
+	draw_circle(c, ABILITY_RADIUS, Color(fill, 0.9))
+	if ability_enabled and ability_cooldown_fraction > 0.0:
+		draw_arc(c, ABILITY_RADIUS - 4, -PI / 2, -PI / 2 + TAU * (1.0 - ability_cooldown_fraction), 48, UI.ROLE_COLORS[0], 6.0)
+	draw_arc(c, ABILITY_RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.7), 2.0)
+	draw_string(font, c + Vector2(-ABILITY_RADIUS, 6), ability_label if ability_enabled else "—",
+		HORIZONTAL_ALIGNMENT_CENTER, ABILITY_RADIUS * 2, 15, Color.WHITE)

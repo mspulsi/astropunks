@@ -13,7 +13,7 @@ func build() -> void:
 	row.add_child(info)
 	var join := Button.new()
 	join.text = "Join"
-	join.pressed.connect(func(): _note.text = "Not connected yet. Networking arrives in Milestone 0.")
+	join.pressed.connect(func(): navigate.emit("lobby_player", {}))
 	row.add_child(join)
 	root.add_child(spacer())
 	root.add_child(label("Don't see it? Enter the code", true))
@@ -26,5 +26,9 @@ func build() -> void:
 	_note = label("", true, 14)
 	root.add_child(_note)
 	var go := button("Join with code", "Primary")
-	go.pressed.connect(func(): _note.text = "Not connected yet. Networking arrives in Milestone 0.")
+	go.pressed.connect(func():
+		if code.text.strip_edges().length() == 4:
+			navigate.emit("lobby_player", {})
+		else:
+			_note.text = "Join codes are 4 characters.")
 	root.add_child(go)

@@ -6,6 +6,8 @@ signal navigate(screen: String, args: Dictionary)
 signal back
 
 var args: Dictionary = {}
+var _frame: MarginContainer
+var _max_width := 560.0
 
 
 func _ready() -> void:
@@ -18,14 +20,17 @@ func build() -> void:
 
 
 ## Adds the standard frame (margins, title bar, optional Back) and returns the content column.
-func page(title: String, show_back := true) -> VBoxContainer:
+## On wide screens (iPad) the column is centered and capped at max_width.
+func page(title: String, show_back := true, max_width := 560.0) -> VBoxContainer:
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 48)  # clears the notch; refine with the safe area later
+	margin.add_theme_constant_override("margin_top", 48)  # clears the notch / Dynamic Island
 	margin.add_theme_constant_override("margin_bottom", 28)
 	add_child(margin)
+	_frame = margin
+	_max_width = max_width
+	resized.connect(_fit_frame)
+	_fit_frame()
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 12)
 	margin.add_child(root)
@@ -45,6 +50,17 @@ func page(title: String, show_back := true) -> VBoxContainer:
 	return root
 
 
+func _fit_frame() -> void:
+	var side := maxf(20.0, (size.x - _max_width) / 2.0)
+	_frame.add_theme_constant_override("margin_left", int(side))
+	_frame.add_theme_constant_override("margin_right", int(side))
+
+
+## True when there is room for a two-column layout (iPad).
+func is_wide() -> bool:
+	return get_viewport_rect().size.x >= 700.0
+
+
 func button(text: String, variation := "") -> Button:
 	var b := Button.new()
 	b.text = text
@@ -54,10 +70,13 @@ func button(text: String, variation := "") -> Button:
 	return b
 
 
-func label(text: String, muted := false, size := 16) -> Label:
+## wrap = false for short labels beside an expanding one (e.g. a Role in a row),
+## which would otherwise be squeezed to one letter per line.
+func label(text: String, muted := false, size := 16, wrap := true) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_font_size_override("font_size", size)
 	if muted:
 		l.add_theme_color_override("font_color", UI.MUTED)
