@@ -58,8 +58,7 @@ func _open_for_capture(screen: String, demo: bool) -> void:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(capture)
 			get_tree().quit())
-	Store.signed_in = true
-	Store.profile = {"display_name": "Sam", "email": "sam@example.com"}
+	Store.use_sample_data()
 	var args := {"demo": demo}
 	match screen:
 		"loadout_edit":
@@ -101,12 +100,11 @@ func _show(screen: String, args: Dictionary) -> void:
 	_current = s
 
 
-## Visits every screen once and exercises the stub store, then quits.
+## Visits every screen once with sample data (no network), then quits.
 ## Run: Godot --headless --path game -- --smoke
 func _smoke() -> void:
-	Store.signed_in = true  # skip the network: the smoke test only checks screens build
-	Store.profile = {"display_name": "Smoke", "email": "smoke@example.com"}
-	var first_id: int = Store.loadouts[0]["id"]
+	Store.use_sample_data()
+	var first_id: String = Store.loadouts[0]["id"]
 	var plan := [
 		["splash", {}], ["sign_in", {}], ["home", {}], ["loadouts", {}],
 		["loadout_edit", {"id": first_id}], ["history", {}], ["profile", {}],
@@ -120,9 +118,6 @@ func _smoke() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		print("SMOKE ok screen ", step[0])
-	var made: Dictionary = Store.new_loadout()
-	Store.update_loadout(made["id"], {"name": "Smoke"})
-	Store.delete_loadout(made["id"])
 	Store.delete_result(Store.results[0]["id"])
 	print("SMOKE ok store")
 	get_tree().quit(0)

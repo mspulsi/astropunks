@@ -1,23 +1,47 @@
 extends Screen
-## S4. List, create, activate and delete Loadouts.
+## S4. List, create, activate and delete Loadouts (saved in Supabase).
 
 var _list: VBoxContainer
+var _error: Label
+var _add: Button
 
 
 func build() -> void:
 	var root := page("Loadouts")
-	var add := button("＋ New Loadout", "Primary")
-	add.pressed.connect(func():
-		var l: Dictionary = Store.new_loadout()
-		navigate.emit("loadout_edit", {"id": l["id"]}))
-	root.add_child(add)
+	_add = button("＋ New Loadout", "Primary")
+	_add.pressed.connect(_on_add)
+	root.add_child(_add)
+	_error = label("")
+	_error.add_theme_color_override("font_color", UI.WARN)
+	root.add_child(_error)
 	_list = scroll_list(root)
 	Store.changed.connect(_rebuild)
 	_rebuild()
+	if Store.loadouts.is_empty():
+		_list.add_child(label("Loading…", true))
+	_show_error(await Store.refresh_loadouts())
 
 
 func _exit_tree() -> void:
 	Store.changed.disconnect(_rebuild)
+
+
+func _show_error(err: String) -> void:
+	if is_inside_tree():
+		_error.text = err
+		_error.visible = err != ""
+
+
+func _on_add() -> void:
+	_add.disabled = true
+	var r: Dictionary = await Store.create_loadout("New Loadout", 0)
+	if not is_inside_tree():
+		return
+	_add.disabled = false
+	if r["error"] != "":
+		_show_error(r["error"])
+		return
+	navigate.emit("loadout_edit", {"id": r["id"]})
 
 
 func _rebuild() -> void:
@@ -33,14 +57,16 @@ func _rebuild() -> void:
 		role.add_theme_color_override("font_color", UI.ROLE_COLORS[l["role"]])
 		info.add_child(role)
 		row.add_child(info)
-		var id: int = l["id"]
+		var id: String = l["id"]
 		if l["active"]:
-			row.add_child(label("active", true, 14))
+			row.add_child(label("active", true, 14, false))
 		else:
-			var set_btn := Button.new()
-			set_btn.text = "Use"
-			set_btn.pressed.connect(func(): Store.set_active(id))
-			row.add_child(set_btn)
+			var use := Button.new()
+			use.text = "Use"
+			use.pressed.connect(func():
+				use.disabled = true
+				_show_error(await Store.set_active(id)))
+			row.add_child(use)
 		var edit := Button.new()
 		edit.text = "Edit"
 		edit.pressed.connect(func(): navigate.emit("loadout_edit", {"id": id}))

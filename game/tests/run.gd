@@ -43,6 +43,11 @@ func _initialize() -> void:
 	files.sort()
 	for file: String in files:
 		var script: GDScript = load(DIR + file)
+		if script == null or not script.can_instantiate():
+			failed += 1
+			print("  FAIL  %s  (does not compile; see the errors above)" % file)
+			catcher.take()
+			continue
 		for method: Dictionary in script.get_script_method_list():
 			var test_name: String = method["name"]
 			if not test_name.begins_with("test_") or (only != "" and not only in file + " " + test_name):
