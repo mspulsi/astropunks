@@ -7,6 +7,7 @@ How to get a development build onto a physical iPhone. Read this first when addi
 1. Godot 4.7.1 with the matching iOS export templates (Editor → Manage Export Templates).
 2. Xcode, signed in under **Settings → Accounts** with the Apple ID enrolled in the paid Apple Developer Program (team `ZKV2Q2R7N8`).
 3. The iOS export preset (`game/export_presets.cfg`, git-ignored) has that team ID, the bundle ID `com.mspul.coopgame`, and the export path `../build/ios/Co-op Game.ipa`. Everything the export generates goes in `build/`, which is git-ignored. Never export into `game/`: Godot would import the generated files as project assets.
+   Under **Application → Additional Plist Content** it also has `<key>NSLocalNetworkUsageDescription</key><string>Co-op Game connects to the other players' phones on your Wi-Fi so you can play together.</string>`. Without it, iOS blocks the LAN game (ticket 08).
 
 ## One-time setup (per iPhone)
 

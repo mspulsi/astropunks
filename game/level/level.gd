@@ -1,22 +1,34 @@
 extends Screen
-## S13-S16: a playable single-device Level (ticket 07), in landscape.
-## This screen is the Host: it owns the Simulation, feeds it this phone's
-## touch input every tick and renders its snapshots. It drives the simulation
-## only through set_input / step / snapshot, so networking (ticket 08) can
-## slot in between without changing it.
+## S13-S16: the Level, in landscape (tickets 07 and 08).
+## Solo and Host: this screen owns the Simulation, feeds it this phone's touch
+## input (and, as Host, the clients' inputs from Net) every tick, renders its
+## snapshots and sends them to the clients.
+## Client: there is no Simulation here; this phone sends its input to the Host
+## and plays back the Host's snapshots a couple of ticks behind, so uneven
+## Wi-Fi timing still looks smooth.
 ##
 ## args: role (Tuning.ROLES key, default "damager"), level (Tuning.LEVELS key,
-## default "practice").
+## default "practice"). Networked: net ("host" | "client"), me (player id),
+## party ([{id, role, position}], fixed for the whole Level).
 
 const Tuning := preload("res://sim/tuning.gd")
 const WorldView := preload("res://level/world_view.gd")
 const TouchControls := preload("res://level/touch_controls.gd")
-const ME := 1
 const MAX_STEPS_PER_FRAME := 5
+## Client playback: start once this many snapshots are buffered, and skip
+## ahead when more than BUFFER_MAX are waiting.
+const BUFFER_START := 2
+const BUFFER_MAX := 4
 
+var _mode: String  # "solo" | "host" | "client"
+var _me: int
+var _party: Array
 var _sim: Simulation
 var _def: Dictionary
 var _role: String
+var _latest := {}
+var _buffer: Array[Dictionary] = []
+var _playing := false
 var _view: Node2D
 var _controls: Control
 var _health: ProgressBar
@@ -35,15 +47,31 @@ var _kills := 0
 
 func build() -> void:
 	UI.set_landscape(true)
+	_mode = args.get("net", "solo")
+	_me = args.get("me", 1)
 	_role = args.get("role", "damager")
+	_party = args.get("party", [{"id": _me, "role": _role}])
+	for p: Dictionary in _party:
+		if p["id"] == _me:
+			_role = p.get("role", _role)
 	_def = Tuning.LEVELS[args.get("level", "practice")]
-	_sim = Simulation.new([{"id": ME, "role": _role}], _def)
 
 	_view = WorldView.new()
-	_view.me = ME
+	_view.me = _me
 	_view.arena = _def.get("arena", Vector2.ZERO)
 	add_child(_view)
-	_view.push_snapshot(_sim.snapshot())
+
+	match _mode:
+		"host":
+			Net.input_received.connect(_on_net_input)
+			Net.peer_left.connect(_on_peer_left)
+		"client":
+			Net.snapshot_received.connect(_on_net_snapshot)
+			Net.ended.connect(_finish)
+			Net.host_lost.connect(_on_host_lost)
+	if _mode != "client":
+		_sim = Simulation.new(_party, _def)
+		_view.push_snapshot(_sim.snapshot())
 
 	_controls = TouchControls.new()
 	_controls.ability_enabled = Tuning.ROLES[_role]["ability"] != ""
@@ -120,7 +148,8 @@ func _build_hud() -> void:
 	_panel_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_panel_body.custom_minimum_size.x = 400
 	v.add_child(_panel_body)
-	_on_snapshot(_sim.snapshot())
+	if _sim != null:
+		_on_snapshot(_sim.snapshot())
 
 
 func _countdown() -> void:
@@ -136,16 +165,21 @@ func _countdown() -> void:
 func _process(delta: float) -> void:
 	_controls.blocked_rects.assign([_leave.get_global_rect().grow(8)])
 	_view.aim = _controls.aim_vector()
+	if _mode == "client":
+		_client_process(delta)
+		return
 	if not _running:
 		return
 	_acc += delta
 	var steps := 0
 	while _acc >= Simulation.DT and steps < MAX_STEPS_PER_FRAME and not _ended:
-		_sim.set_input(ME, _bot_input() if args.get("demo", false) else _controls.read_input())
+		_sim.set_input(_me, _my_input())
 		_sim.step()
 		_acc -= Simulation.DT
 		steps += 1
 		var snap := _sim.snapshot()
+		if _mode == "host":
+			Net.send_snapshot(snap)
 		_view.push_snapshot(snap)
 		_on_snapshot(snap)
 	if steps == MAX_STEPS_PER_FRAME:
@@ -153,11 +187,79 @@ func _process(delta: float) -> void:
 	_view.set_alpha(_acc / Simulation.DT)
 
 
+## Client: send input at the tick rate and play back buffered snapshots.
+func _client_process(delta: float) -> void:
+	if _ended:
+		return
+	_acc += delta
+	var ticks := 0
+	while _acc >= Simulation.DT and ticks < MAX_STEPS_PER_FRAME:
+		_acc -= Simulation.DT
+		ticks += 1
+		if _running:
+			Net.send_input(_my_input())
+		if not _playing and _buffer.size() >= BUFFER_START:
+			_playing = true
+		if _playing and not _buffer.is_empty():
+			_play(_buffer.pop_front())
+			while _buffer.size() > BUFFER_MAX:  # fell behind: catch up
+				_play(_buffer.pop_front())
+	if ticks == MAX_STEPS_PER_FRAME:
+		_acc = 0.0
+	_view.set_alpha(_acc / Simulation.DT)
+
+
+func _play(snap: Dictionary) -> void:
+	_view.push_snapshot(snap)
+	_on_snapshot(snap)
+
+
+func _my_input() -> Dictionary:
+	return _bot_input() if args.get("demo", false) else _controls.read_input()
+
+
+func _on_net_input(id: int, input: Dictionary) -> void:
+	if _sim != null and id != _me:
+		_sim.set_input(id, input)
+
+
+## A client left: its character stands still from now on; the Level goes on.
+func _on_peer_left(id: int) -> void:
+	_sim.set_input(id, {"move": Vector2.ZERO, "attack": false})
+	_toast("A player left the Level.")
+
+
+func _on_net_snapshot(snap: Dictionary) -> void:
+	_buffer.append(snap)
+
+
+func _on_host_lost() -> void:
+	if _ended:
+		return
+	var level: Dictionary = _latest.get("level", {})
+	_finish({
+		"outcome": "failed", "reason": "host_lost", "time": level.get("time", 0.0),
+		"waves": level.get("waves", 0), "waves_cleared": maxi(level.get("wave", 1) - 1, 0), "kills": _kills,
+	})
+
+
+func _toast(text: String) -> void:
+	_status.text = text
+	get_tree().create_timer(2.5).timeout.connect(func():
+		if is_inside_tree() and _status.text == text:
+			_status.text = "")
+
+
 ## Demo mode (developer aid for recordings): a simple bot that circles the
 ## nearest grunt at a distance, shoots it, and blasts when grunts bunch up.
 func _bot_input() -> Dictionary:
-	var snap := _sim.snapshot()
+	var snap := _latest
+	if snap.is_empty():
+		return {}
 	var me: Dictionary = snap["players"][0]
+	for p: Dictionary in snap["players"]:
+		if p["id"] == _me:
+			me = p
 	var pos: Vector2 = me["position"]
 	var nearest := {}
 	var near_count := 0
@@ -182,12 +284,13 @@ func _bot_input() -> Dictionary:
 
 
 func _on_snapshot(snap: Dictionary) -> void:
+	_latest = snap
 	for ev: Dictionary in snap["events"]:
 		if ev["type"] == "killed":
 			_kills += 1
 	var me: Dictionary = snap["players"][0]
 	for p: Dictionary in snap["players"]:
-		if p["id"] == ME:
+		if p["id"] == _me:
 			me = p
 	_health.value = 100.0 * me["health"] / me["max_health"]
 	_health_text.text = "%s   %d / %d" % [_role.capitalize().replace(" ", "/"), me["health"], me["max_health"]]
@@ -208,39 +311,68 @@ func _on_snapshot(snap: Dictionary) -> void:
 			_panel_body.text = "“%s”" % msg
 			_panel.visible = true
 
-	if level["outcome"] != "" and not _ended:
-		_finish(level)
+	# Clients finish when the Host's reliable "end" message arrives instead.
+	if level["outcome"] != "" and not _ended and _mode != "client":
+		var won: bool = level["outcome"] == "won"
+		var result := {
+			"outcome": level["outcome"], "time": level["time"], "waves": level["waves"],
+			"waves_cleared": level["waves"] if won else maxi(level["wave"] - 1, 0), "kills": _kills,
+		}
+		if _mode == "host":
+			Net.send_end(result)
+		_finish(result)
 
 
-func _finish(level: Dictionary) -> void:
+## result: {outcome, time, waves, waves_cleared, kills, reason (optional)}
+func _finish(result: Dictionary) -> void:
+	if _ended:
+		return
 	_ended = true
 	_running = false
-	var won: bool = level["outcome"] == "won"
-	_panel_title.text = "Level cleared!" if won else "You're Downed"
-	_panel_body.text = "All %d waves defeated." % level["waves"] if won \
-		else "No teammate is left to revive you, so the Level fails."
+	var won: bool = result.get("outcome") == "won"
+	if won:
+		_panel_title.text = "Level cleared!"
+		_panel_body.text = "All %d waves defeated." % result.get("waves", 0)
+	elif result.get("reason") == "host_lost":
+		_panel_title.text = "The Host left"
+		_panel_body.text = "Without the Host's phone the Level can't go on, so it fails."
+	elif _party.size() > 1:
+		_panel_title.text = "Everyone is Downed"
+		_panel_body.text = "No one is left standing to revive the Party, so the Level fails."
+	else:
+		_panel_title.text = "You're Downed"
+		_panel_body.text = "No teammate is left to revive you, so the Level fails."
 	_panel.visible = true
 	await get_tree().create_timer(2.2).timeout
 	if not is_inside_tree():
 		return
+	_close_net()
 	UI.set_landscape(false)
-	navigate.emit("level_end", {
-		"outcome": level["outcome"],
-		"time": level["time"],
-		"waves": level["waves"],
-		"waves_cleared": level["waves"] if won else maxi(level["wave"] - 1, 0),
-		"kills": _kills,
-		"party_size": 1,
-		"role": _role,
-		"_replace_top": true,
-	})
+	var end := result.duplicate()
+	end.merge({"party_size": _party.size(), "role": _role, "networked": _mode != "solo", "_replace_top": true}, true)
+	navigate.emit("level_end", end)
 
 
 func _on_leave() -> void:
 	_running = false
+	_close_net()
 	UI.set_landscape(false)
 	navigate.emit("home", {"_root": true})
 
 
+## Leaving or finishing ends this phone's part in the networked game. When
+## the Host leaves, every client is told the Host is gone (ADR 0001).
+func _close_net() -> void:
+	if _mode == "solo":
+		return
+	var links := [[Net.input_received, _on_net_input], [Net.peer_left, _on_peer_left],
+		[Net.snapshot_received, _on_net_snapshot], [Net.ended, _finish], [Net.host_lost, _on_host_lost]]
+	for link in links:
+		if (link[0] as Signal).is_connected(link[1]):
+			(link[0] as Signal).disconnect(link[1])
+	Net.close()
+
+
 func _exit_tree() -> void:
+	_close_net()
 	UI.set_landscape(false)

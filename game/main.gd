@@ -17,6 +17,7 @@ const SCREENS := {
 	"lobby_player": preload("res://screens/lobby_player.gd"),
 	"level": preload("res://level/level.gd"),
 	"level_end": preload("res://screens/level_end.gd"),
+	"lan_test": preload("res://screens/lan_test.gd"),
 }
 
 var _stack: Array = []  # entries are [name, args]
@@ -34,11 +35,29 @@ func _ready() -> void:
 	if "--smoke" in user_args:
 		_smoke()
 		return
+	_capture_later(user_args)
 	for arg in user_args:
 		if arg.begins_with("--screen="):
 			_open_for_capture(arg.trim_prefix("--screen="), "--demo" in user_args)
 			return
+	if "--host" in user_args or Array(user_args).any(func(a: String) -> bool: return a.begins_with("--join=")):
+		_open_lan_test(user_args)
+		return
 	_go("splash")
+
+
+## Developer aid for two instances on one computer (ticket 08):
+##   -- --host [--autostart] [--demo]      host the LAN test game
+##   -- --join=127.0.0.1 [--demo]          join it
+## --autostart starts the Level as soon as someone joins; --demo lets bots play.
+func _open_lan_test(user_args: PackedStringArray) -> void:
+	Store.use_sample_data()
+	var args := {"demo": "--demo" in user_args, "autostart": "--autostart" in user_args, "auto": "host"}
+	for arg in user_args:
+		if arg.begins_with("--join="):
+			args.merge({"auto": "join", "address": arg.trim_prefix("--join=")}, true)
+	_go("home", {"_root": true})
+	_go("lan_test", args)
 
 
 ## Developer aid for screenshots and recordings: opens one screen directly with
@@ -46,18 +65,6 @@ func _ready() -> void:
 ## With --demo the Level is played by a bot. With --capture=<png> --after=<s>
 ## it saves a screenshot after that many seconds and quits.
 func _open_for_capture(screen: String, demo: bool) -> void:
-	var capture := ""
-	var after := 2.0
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--capture="):
-			capture = arg.trim_prefix("--capture=")
-		elif arg.begins_with("--after="):
-			after = arg.trim_prefix("--after=").to_float()
-	if capture != "":
-		get_tree().create_timer(after).timeout.connect(func():
-			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_png(capture)
-			get_tree().quit())
 	Store.use_sample_data()
 	var args := {"demo": demo}
 	match screen:
@@ -70,6 +77,22 @@ func _open_for_capture(screen: String, demo: bool) -> void:
 	_go("home", {"_root": true})
 	if screen != "home":
 		_go(screen, args)
+
+
+## --capture=<png> [--after=<s>]: save a screenshot after that many seconds, then quit.
+func _capture_later(user_args: PackedStringArray) -> void:
+	var capture := ""
+	var after := 2.0
+	for arg in user_args:
+		if arg.begins_with("--capture="):
+			capture = arg.trim_prefix("--capture=")
+		elif arg.begins_with("--after="):
+			after = arg.trim_prefix("--after=").to_float()
+	if capture != "":
+		get_tree().create_timer(after).timeout.connect(func():
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(capture)
+			get_tree().quit())
 
 
 func _go(screen: String, args: Dictionary = {}) -> void:
@@ -109,7 +132,7 @@ func _smoke() -> void:
 		["splash", {}], ["sign_in", {}], ["home", {}], ["loadouts", {}],
 		["loadout_edit", {"id": first_id}], ["history", {}], ["profile", {}],
 		["permission", {"next": "lobby_host"}], ["lobby_host", {}], ["join", {}],
-		["lobby_player", {}], ["level", {}],
+		["lobby_player", {}], ["lan_test", {}], ["level", {}],
 		["level_end", {"outcome": "won", "time": 312.0, "waves": 3, "waves_cleared": 3, "kills": 16}],
 		["home", {}],
 	]

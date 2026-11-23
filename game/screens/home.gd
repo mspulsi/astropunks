@@ -16,6 +16,9 @@ func build() -> void:
 	var practice := button("Practice solo")
 	practice.pressed.connect(func(): navigate.emit("level", {"role": "damager"}))
 	root.add_child(practice)
+	var lan := button("LAN test (2+ players)")
+	lan.pressed.connect(func(): navigate.emit("lan_test", {}))
+	root.add_child(lan)
 	root.add_child(spacer())
 	for item in [["Loadouts", "loadouts"], ["Level history", "history"], ["Profile", "profile"]]:
 		var b := button(item[0] + "  ›")

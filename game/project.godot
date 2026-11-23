@@ -18,6 +18,7 @@ config/features=PackedStringArray("4.7", "Mobile")
 [autoload]
 
 Store="*res://store.gd"
+Net="*res://net/net_session.gd"
 
 [display]
 

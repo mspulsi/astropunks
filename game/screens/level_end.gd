@@ -3,13 +3,16 @@ extends Screen
 ## (Recording it as a Level Result comes with ticket 04.)
 ##
 ## args: outcome ("won" | "failed"), time (s), waves, waves_cleared, kills,
-## party_size, role.
+## party_size, role, reason ("host_lost" when the Host left), networked.
 
 
 func build() -> void:
 	var won: bool = args.get("outcome", "") == "won"
 	var root := page("Level cleared!" if won else "Level failed", false)
-	var sub := label("Nice work, the Party held." if won else "Everyone went down. Regroup and try again.", true, 18)
+	var why := "Everyone went down. Regroup and try again."
+	if args.get("reason") == "host_lost":
+		why = "The Host left, so the Level ended."
+	var sub := label("Nice work, the Party held." if won else why, true, 18)
 	root.add_child(sub)
 	var secs := int(args.get("time", 0.0))
 	var rows := [
@@ -28,7 +31,10 @@ func build() -> void:
 	root.add_child(spacer())
 	var again := button("Play again")
 	again.pressed.connect(func():
-		navigate.emit("level", {"role": args.get("role", "damager"), "_replace_top": true}))
+		if args.get("networked", false):
+			navigate.emit("lan_test", {"_replace_top": true})
+		else:
+			navigate.emit("level", {"role": args.get("role", "damager"), "_replace_top": true}))
 	root.add_child(again)
 	var home := button("Back to Home", "Primary")
 	home.pressed.connect(func(): navigate.emit("home", {"_root": true}))
