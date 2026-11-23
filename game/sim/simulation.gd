@@ -24,7 +24,7 @@ extends RefCounted
 ##   level:   {phase: "fight" | "breather" | "done", wave, waves, breather_left,
 ##             outcome: "" | "won" | "failed", time}
 ##   events:  things that happened during the latest step:
-##            {type: "shot", player, from, to, hit (enemy id or -1)}
+##            {type: "shot", player, from, to, width, hit (enemy id or -1)}
 ##            {type: "blast", player, position, radius}
 ##            {type: "killed", enemy, position}
 ##            {type: "downed", player}
@@ -156,9 +156,10 @@ func _update_player(p: PlayerState) -> void:
 
 
 ## Basic attack: a hitscan shot along the facing that hits the first enemy
-## on the line within range. Passes through players (no friendly fire).
+## within range whose body comes within half the shot's width of the line. Passes through players (no friendly fire).
 func _shoot(p: PlayerState) -> void:
 	var a: Dictionary = p.attack
+	var half_width: float = a.get("width", 0.0) / 2.0
 	p.attack_cooldown = a["interval"]
 	var hit: EnemyState = null
 	var hit_along: float = a["range"]
@@ -166,14 +167,14 @@ func _shoot(p: PlayerState) -> void:
 		var along := (e.position - p.position).dot(p.facing)
 		if along < 0.0 or along > hit_along + e.radius:
 			continue
-		if absf((e.position - p.position).cross(p.facing)) <= e.radius:
+		if absf((e.position - p.position).cross(p.facing)) <= e.radius + half_width:
 			hit = e
 			hit_along = maxf(along - e.radius, 0.0)
 	if hit != null:
 		hit.health = maxf(hit.health - a["damage"], 0.0)
 	_events.append({
 		"type": "shot", "player": p.id, "from": p.position,
-		"to": p.position + p.facing * hit_along, "hit": hit.id if hit != null else -1,
+		"to": p.position + p.facing * hit_along, "width": half_width * 2.0, "hit": hit.id if hit != null else -1,
 	})
 
 

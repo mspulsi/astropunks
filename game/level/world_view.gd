@@ -9,6 +9,13 @@ const ROLE_INDEX := {"damager": 0, "support_tank": 1, "healer_enhancer": 2}
 ## World area visible on screen (the limited view), the same on every device:
 ## about 1000 x 460 units on a phone in landscape, squarer on an iPad.
 const VIEW_AREA := 1000.0 * 460.0
+## Shots are drawn as a short tracer flying at this speed (units/s), then a
+## spark where they hit. The hit itself is instant (hitscan).
+const TRACER_SPEED := 3500.0
+const TRACER_LENGTH := 70.0
+const SPARK_LIFE := 0.12
+## The aim guide: a short band as wide as the shot, fading out.
+const AIM_GUIDE_LENGTH := 130.0
 
 var me := 1
 var arena := Vector2.ZERO
@@ -27,7 +34,9 @@ func push_snapshot(snapshot: Dictionary) -> void:
 	for ev: Dictionary in snapshot["events"]:
 		match ev["type"]:
 			"shot":
-				_effects.append({"type": "shot", "from": ev["from"], "to": ev["to"], "age": 0.0, "life": 0.08})
+				var travel: float = (ev["from"] as Vector2).distance_to(ev["to"]) / TRACER_SPEED
+				_effects.append({"type": "shot", "from": ev["from"], "to": ev["to"], "hit": ev.get("hit", -1) != -1,
+					"travel": travel, "age": 0.0, "life": travel + SPARK_LIFE})
 			"blast":
 				_effects.append({"type": "blast", "at": ev["position"], "radius": ev["radius"], "age": 0.0, "life": 0.35})
 			"killed":
@@ -121,8 +130,7 @@ func _draw() -> void:
 			draw_line(pos + Vector2(-8, 8), pos + Vector2(8, -8), UI.WARN, 3.0)
 			continue
 		if p["id"] == me and aim.length() > Tuning.AIM_DEADZONE:
-			var reach: float = Tuning.ROLES[p["role"]]["attack"]["range"]
-			draw_line(pos, pos + aim.normalized() * reach, Color(1, 1, 1, 0.12), 2.0)
+			_aim_guide(pos, aim.normalized(), Tuning.ROLES[p["role"]]["attack"].get("width", 4.0))
 		var f: Vector2 = p["facing"]
 		var tip := pos + f * (r_player + 9)
 		draw_colored_polygon(PackedVector2Array([tip, pos + f.rotated(2.4) * r_player, pos + f.rotated(-2.4) * r_player]), color.lightened(0.3))
@@ -132,10 +140,37 @@ func _draw() -> void:
 
 	for e in _effects:
 		if e["type"] == "shot":
-			var t: float = e["age"] / e["life"]
-			draw_line(e["from"], e["to"], Color(1, 0.95, 0.7, 1.0 - t), 3.0)
+			_shot(e)
 
 
 func _bar(at: Vector2, width: float, fraction: float, color: Color) -> void:
 	draw_rect(Rect2(at, Vector2(width, 4)), Color(0, 0, 0, 0.6))
 	draw_rect(Rect2(at, Vector2(width * clampf(fraction, 0.0, 1.0), 4)), color)
+
+
+## A band from the edge of the player, as wide as the shot, fading to nothing.
+func _aim_guide(pos: Vector2, dir: Vector2, width: float) -> void:
+	var side := dir.orthogonal() * width / 2.0
+	var start := pos + dir * (Tuning.PLAYER_RADIUS + 6.0)
+	var end := start + dir * AIM_GUIDE_LENGTH
+	var near := Color(1, 1, 1, 0.16)
+	var far := Color(1, 1, 1, 0.0)
+	draw_polygon(PackedVector2Array([start + side, end + side, end - side, start - side]),
+		PackedColorArray([near, far, far, near]))
+
+
+## A short bright streak flying from the shooter to where the shot stopped,
+## then a small spark if it hit an enemy.
+func _shot(e: Dictionary) -> void:
+	var from: Vector2 = e["from"]
+	var to: Vector2 = e["to"]
+	var dist := from.distance_to(to)
+	if e["age"] < e["travel"] and dist > 0.0:
+		var dir := (to - from) / dist
+		var head := minf(e["age"] * TRACER_SPEED + TRACER_LENGTH * 0.5, dist)
+		var tail := maxf(head - TRACER_LENGTH, 0.0)
+		draw_line(from + dir * tail, from + dir * head, Color(1, 0.9, 0.6, 0.35), 7.0)
+		draw_line(from + dir * tail, from + dir * head, Color(1, 0.97, 0.85), 3.0)
+	elif e["hit"]:
+		var t: float = (e["age"] - e["travel"]) / SPARK_LIFE
+		draw_circle(to, 4.0 + 8.0 * t, Color(1, 0.9, 0.6, 0.8 * (1.0 - t)))

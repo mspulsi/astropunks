@@ -39,6 +39,15 @@ var _big: Label
 var _panel: PanelContainer
 var _panel_title: Label
 var _panel_body: Label
+var _net_info: Label
+## Network quality for the playtest (ticket 10): ping samples, snapshots that
+## never arrived (client), and ticks where playback had nothing to show.
+var _ping_sum := 0
+var _ping_count := 0
+var _last_tick := 0
+var _received := 0
+var _missed := 0
+var _stalls := 0
 var _running := false
 var _ended := false
 var _acc := 0.0
@@ -72,6 +81,10 @@ func build() -> void:
 	if _mode != "client":
 		_sim = Simulation.new(_party, _def)
 		_view.push_snapshot(_sim.snapshot())
+	else:
+		# The Host sends nothing until its countdown ends, but tick 0 follows
+		# from the Party alone, so draw the same starting picture meanwhile.
+		_view.push_snapshot(Simulation.new(_party, _def).snapshot())
 
 	_controls = TouchControls.new()
 	_controls.ability_enabled = Tuning.ROLES[_role]["ability"] != ""
@@ -108,6 +121,15 @@ func _build_hud() -> void:
 	fill.set_content_margin_all(0)
 	_health.add_theme_stylebox_override("fill", fill)
 	health_box.add_child(_health)
+	_net_info = label("", true, 12, false)
+	_net_info.visible = _mode != "solo"
+	health_box.add_child(_net_info)
+	if _mode != "solo":
+		var t := Timer.new()
+		t.wait_time = 0.5
+		t.autostart = true
+		t.timeout.connect(_update_net_info)
+		add_child(t)
 
 	_status = label("", false, 18)
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -148,8 +170,7 @@ func _build_hud() -> void:
 	_panel_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_panel_body.custom_minimum_size.x = 400
 	v.add_child(_panel_body)
-	if _sim != null:
-		_on_snapshot(_sim.snapshot())
+	_on_snapshot(_sim.snapshot() if _sim != null else Simulation.new(_party, _def).snapshot())
 
 
 func _countdown() -> void:
@@ -200,6 +221,8 @@ func _client_process(delta: float) -> void:
 			Net.send_input(_my_input())
 		if not _playing and _buffer.size() >= BUFFER_START:
 			_playing = true
+		if _playing and _buffer.is_empty() and _running:
+			_stalls += 1
 		if _playing and not _buffer.is_empty():
 			_play(_buffer.pop_front())
 			while _buffer.size() > BUFFER_MAX:  # fell behind: catch up
@@ -230,7 +253,30 @@ func _on_peer_left(id: int) -> void:
 
 
 func _on_net_snapshot(snap: Dictionary) -> void:
+	var tick: int = snap.get("tick", 0)
+	if tick <= _last_tick:
+		return  # stale
+	if _last_tick > 0:
+		_missed += tick - _last_tick - 1
+	_last_tick = tick
+	_received += 1
 	_buffer.append(snap)
+
+
+func _update_net_info() -> void:
+	if _ended or not Net.is_active():
+		return
+	var ping := Net.ping_ms()
+	_ping_sum += ping
+	_ping_count += 1
+	if _mode == "host":
+		_net_info.text = "Ping %d ms  ·  %d joined" % [ping, Net.peers().size()]
+	else:
+		_net_info.text = "Ping %d ms  ·  lost %.1f%%  ·  stalls %d" % [ping, _lost_percent(), _stalls]
+
+
+func _lost_percent() -> float:
+	return 100.0 * _missed / maxi(_received + _missed, 1)
 
 
 func _on_host_lost() -> void:
@@ -350,6 +396,9 @@ func _finish(result: Dictionary) -> void:
 	UI.set_landscape(false)
 	var end := result.duplicate()
 	end.merge({"party_size": _party.size(), "role": _role, "networked": _mode != "solo", "_replace_top": true}, true)
+	if _mode != "solo":
+		end["net"] = {"ping": _ping_sum / maxi(_ping_count, 1), "lost": _lost_percent(), "stalls": _stalls,
+			"is_host": _mode == "host"}
 	navigate.emit("level_end", end)
 
 

@@ -3,7 +3,8 @@ extends Screen
 ## (Recording it as a Level Result comes with ticket 04.)
 ##
 ## args: outcome ("won" | "failed"), time (s), waves, waves_cleared, kills,
-## party_size, role, reason ("host_lost" when the Host left), networked.
+## party_size, role, reason ("host_lost" when the Host left), networked,
+## net ({ping, lost, stalls, is_host}: network quality, for playtests).
 
 
 func build() -> void:
@@ -22,6 +23,12 @@ func build() -> void:
 		["Grunts defeated", str(args.get("kills", 0))],
 		["Party size", str(args.get("party_size", 1))],
 	]
+	var net: Dictionary = args.get("net", {})
+	if not net.is_empty():
+		rows.append(["Average ping", "%d ms" % net["ping"]])
+		if not net["is_host"]:
+			rows.append(["Snapshots lost", "%.1f%%" % net["lost"]])
+			rows.append(["Playback stalls", "%d ticks" % net["stalls"]])
 	for r in rows:
 		var row := card_row(root)
 		var k := label(r[0], true)

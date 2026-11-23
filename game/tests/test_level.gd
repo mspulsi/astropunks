@@ -121,6 +121,18 @@ func test_attack_misses_enemies_off_the_line_or_out_of_range() -> void:
 	check_eq(_enemy(sim, far)["health"], GRUNT["max_health"], "grunt out of range untouched")
 
 
+func test_attack_has_a_width_so_near_misses_still_hit() -> void:
+	var sim := Simulation.new([{"id": 1, "role": "damager"}])
+	var reach: float = GRUNT["radius"] + SHOT["width"] / 2.0
+	var grazed := sim.spawn_enemy("grunt", Vector2(200, reach - 2.0))
+	var missed := sim.spawn_enemy("grunt", Vector2(250, -(reach + 2.0)))
+	sim.set_input(1, {"aim": Vector2.RIGHT, "attack": true})
+	sim.step()
+	check(_enemy(sim, grazed)["health"] < GRUNT["max_health"], "a grunt just inside the shot's width is hit")
+	check_eq(_enemy(sim, missed)["health"], GRUNT["max_health"], "a grunt just outside it is not")
+	check_eq(sim.snapshot()["events"][0].get("width"), SHOT["width"], "the shot event carries its width")
+
+
 func test_attack_passes_through_teammates_without_hurting_them() -> void:
 	var sim := Simulation.new([
 		{"id": 1, "role": "damager"},

@@ -233,6 +233,18 @@ func _exit_tree() -> void:
 	close()
 
 
+## Round-trip time in ms: to the Host (client), or to the slowest client (Host).
+func ping_ms() -> int:
+	if _peer == null:
+		return 0
+	var worst := 0
+	for id in (_peers if _is_host else [HOST_ID]):
+		var pp := _peer.get_peer(id)
+		if pp != null:
+			worst = maxi(worst, int(pp.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)))
+	return worst
+
+
 ## The Host's addresses on the local network, for the joining player to type.
 static func local_addresses() -> Array[String]:
 	var out: Array[String] = []

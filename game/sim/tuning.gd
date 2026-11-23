@@ -1,6 +1,7 @@
 extends RefCounted
-## Gameplay numbers for the simulation. First guesses, to be tuned in
-## Milestone 0 playtesting (ticket 10). Distances are world units
+## Gameplay numbers for the simulation. Reviewed in the Milestone 0 playtest
+## (ticket 10, see .scratch/co-op-game/m0-playtest.md): speeds and damage felt
+## right; the shot was too thin, so it got a width. Distances are world units
 ## (1 unit = 1 pixel at default zoom); times are seconds.
 
 const MAX_PARTY := 10
@@ -8,14 +9,15 @@ const PLAYER_RADIUS := 16.0
 const AIM_DEADZONE := 0.2  # aim stick magnitude below this keeps the old facing
 
 ## attack: the right-stick basic attack, a hitscan shot along the facing.
+## width: the shot hits an enemy whose body comes within width / 2 of the line.
 const ROLES := {
 	"damager": {"max_health": 100.0, "speed": 220.0, "ability": "blast",
-		"attack": {"damage": 20.0, "interval": 0.25, "range": 450.0}},
+		"attack": {"damage": 20.0, "interval": 0.25, "range": 450.0, "width": 36.0}},
 	# The other Roles move, shoot and take damage; their abilities come in Milestone 1.
 	"support_tank": {"max_health": 200.0, "speed": 190.0, "ability": "",
-		"attack": {"damage": 12.0, "interval": 0.3, "range": 350.0}},
+		"attack": {"damage": 12.0, "interval": 0.3, "range": 350.0, "width": 36.0}},
 	"healer_enhancer": {"max_health": 70.0, "speed": 230.0, "ability": "",
-		"attack": {"damage": 8.0, "interval": 0.3, "range": 400.0}},
+		"attack": {"damage": 8.0, "interval": 0.3, "range": 400.0, "width": 36.0}},
 }
 
 const ABILITIES := {
