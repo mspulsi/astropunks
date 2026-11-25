@@ -11,3 +11,44 @@ Default five-role vocabulary (needs-triage, needs-info, ready-for-agent, ready-f
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Working in this repo
+
+The game is an in-person co-op iPhone game in Godot 4.7 (`game/`). Spec and tickets: `.scratch/co-op-game/`. Playtest notes and baseline tuning: `.scratch/co-op-game/m0-playtest.md`.
+
+### How the user works
+
+- **A ticket is done only after the user confirms it works on their iPhone.** Build it, install it on the phone, and wait for their go-ahead. Then set `**Status:** done`, tick every checkbox, and append a `## Comments` section saying what was built and decided (including tuning changes from playtesting). Then commit it to `main` as "Ticket NN: <title>".
+- Commit only when the user asks. End commit messages with the `Co-Authored-By` line given in the session.
+- Gameplay comes first: Milestone 1 (tickets 12–23) ahead of the course extras. Feel is tuned by playtesting on the phone; the values live in `game/sim/tuning.gd`, with comments recording why they changed.
+- Simulation behavior gets headless tests that drive inputs and read snapshots (test seam 1). Tests check behavior, not tuning constants.
+
+### Commands (run from the repo root)
+
+- All tests: `godot --headless --path game -s res://tests/run.gd`
+- Some tests: add `-- --only=<file or test name substring>`. `test_backend` and `test_loadouts` call hosted Supabase and can hit its sign-up rate limit, so filter them out when you don't need them.
+- Smoke run (opens every screen, then exits): `godot --headless --path game -- --smoke`
+- Dev launch flags (after `--`):
+  - `--host [--autostart] [--demo] [--role=X]` hosts a LAN game.
+  - `--join=<ip> [--demo] [--role=X]` joins one.
+  - `--screen=<name> [--demo] [--role=X] [--capture=out.png --after=<s>]` opens one screen and can save a screenshot.
+  - `--demo` makes bots play. Roles are `damager`, `support_tank` and `healer_enhancer`.
+- iOS build: `godot --headless --path game --export-debug "iOS" "../build/ios/Co-op Game.ipa"`
+- Install on the phone: `xcrun devicectl device install app --device <id> "build/ios/Co-op Game.ipa"`. Get the id from `xcrun devicectl list devices`. The user's iPhone is `00008120-0012095E3C61A01E`, and it must be plugged in and unlocked.
+- Two players: see `docs/lan-test.md` (UDP port 24680; the Mac can host while the phone joins). Device setup: `docs/ios-device-install.md`.
+
+### Secrets and local-only files
+
+- `game/supabase.cfg` holds the real Supabase URL and key. It is git-ignored, and only `game/supabase.example.cfg` is committed. Never commit it.
+- Never print or share the Supabase secret or service_role key.
+- `game/export_presets.cfg` is also git-ignored. It holds the iOS signing setup and the `NSLocalNetworkUsageDescription` plist entry that LAN play needs.
+- Both files must be copied over by hand on a fresh clone.
+
+### Where things stand (2026-11-24)
+
+- **Done:** tickets 01–03, 06–08, 10 and 11. Two players play over ENet, and the Damager and the Support/Tank stun shot are tuned.
+- **Suggested next:** 12 (Healer/Enhancer heal zone, completing the three Roles), then 13 (armored enemy).
+- **Waiting on the user:**
+  - 14 needs the user to decide what bleed-out means.
+  - 09 (the BLE spike) needs a second iPhone.
+- **Course deliverables still open:** 04 (Level history with an offline queue) and 05 (README and grader hand-off).

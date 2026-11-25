@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A simulation can be created with a Party of one or more players, each with a Role (only Damager behaves for now)
 - [x] Sending move and aim inputs changes the player's position and facing in the next snapshot, and players do not collide with each other
