@@ -15,6 +15,7 @@ const Tuning := preload("res://sim/tuning.gd")
 const WorldView := preload("res://level/world_view.gd")
 const TouchControls := preload("res://level/touch_controls.gd")
 const MAX_STEPS_PER_FRAME := 5
+const ABILITY_LABELS := {"blast": "BLAST", "stun_shot": "STUN"}
 ## Client playback: start once this many snapshots are buffered, and skip
 ## ahead when more than BUFFER_MAX are waiting.
 const BUFFER_START := 2
@@ -88,6 +89,8 @@ func build() -> void:
 
 	_controls = TouchControls.new()
 	_controls.ability_enabled = Tuning.ROLES[_role]["ability"] != ""
+	_controls.ability_label = ABILITY_LABELS.get(Tuning.ROLES[_role]["ability"], "")
+	_controls.ability_color = UI.ROLE_COLORS[WorldView.ROLE_INDEX.get(_role, 0)]
 	add_child(_controls)
 	_build_hud()
 	_countdown()
@@ -117,7 +120,7 @@ func _build_hud() -> void:
 	_health.custom_minimum_size = Vector2(200, 14)
 	_health.show_percentage = false
 	_health.add_theme_stylebox_override("background", UI.flat(Color(0, 0, 0, 0.5)))
-	var fill := UI.flat(UI.ROLE_COLORS[0])
+	var fill := UI.flat(UI.ROLE_COLORS[WorldView.ROLE_INDEX.get(_role, 0)])
 	fill.set_content_margin_all(0)
 	_health.add_theme_stylebox_override("fill", fill)
 	health_box.add_child(_health)
@@ -325,7 +328,7 @@ func _bot_input() -> Dictionary:
 		"move": (side + keep_away).limit_length(1.0),
 		"aim": to.normalized(),
 		"attack": to.length() < 430.0,
-		"ability": near_count >= 2,
+		"ability": near_count >= 2 or (_role == "support_tank" and to.length() < Tuning.ABILITIES["stun_shot"]["range"]),
 	}
 
 

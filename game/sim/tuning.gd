@@ -13,9 +13,9 @@ const AIM_DEADZONE := 0.2  # aim stick magnitude below this keeps the old facing
 const ROLES := {
 	"damager": {"max_health": 100.0, "speed": 220.0, "ability": "blast",
 		"attack": {"damage": 20.0, "interval": 0.25, "range": 450.0, "width": 36.0}},
-	# The other Roles move, shoot and take damage; their abilities come in Milestone 1.
-	"support_tank": {"max_health": 200.0, "speed": 190.0, "ability": "",
+	"support_tank": {"max_health": 200.0, "speed": 190.0, "ability": "stun_shot",
 		"attack": {"damage": 12.0, "interval": 0.3, "range": 350.0, "width": 36.0}},
+	# The heal zone comes in ticket 12.
 	"healer_enhancer": {"max_health": 70.0, "speed": 230.0, "ability": "",
 		"attack": {"damage": 8.0, "interval": 0.3, "range": 400.0, "width": 36.0}},
 }
@@ -23,6 +23,10 @@ const ROLES := {
 const ABILITIES := {
 	# Auto-aimed: centered on the nearest enemy within range.
 	"blast": {"range": 400.0, "radius": 120.0, "damage": 60.0, "cooldown": 3.0},
+	# Auto-aimed at the nearest enemy within range: a short, wide spread
+	# (angle in degrees) that stuns every enemy inside
+	# it (no moving, no attacking). Playtest: a long narrow band felt wrong, and 150 or 120 degrees too wide.
+	"stun_shot": {"range": 260.0, "angle": 80.0, "damage": 10.0, "stun": 2.0, "cooldown": 6.0},
 }
 
 const ENEMIES := {

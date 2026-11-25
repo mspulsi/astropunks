@@ -4,10 +4,12 @@ extends Node
 ## the Simulation; clients send only their input and draw the Host's
 ## snapshots. The simulation knows nothing about this module.
 ##
-##   Host:    host()  -> peer_joined / peer_left / input_received(id, input)
+##   Host:    host()  -> peer_joined / peer_left / peer_role_changed(id, role)
+##            / input_received(id, input); role_of(id) is each client's Role.
 ##            start_level(party, level) once, then send_snapshot(snap) every
 ##            tick and send_end(result) when the Level ends.
-##   Client:  join(address) -> connected (the Host accepted) / connection_failed
+##   Client:  set_role(role) any time (sent once connected, and on change);
+##            join(address) -> connected (the Host accepted) / connection_failed
 ##            -> started(me, party, level) -> snapshot_received(snap) ...
 ##            -> ended(result), or host_lost if the Host disappears (ADR 0001).
 ##
@@ -19,6 +21,7 @@ extends Node
 
 signal peer_joined(id: int)
 signal peer_left(id: int)
+signal peer_role_changed(id: int, role: String)
 signal input_received(id: int, input: Dictionary)
 signal connected
 signal connection_failed
@@ -29,6 +32,7 @@ signal ended(result: Dictionary)
 
 const PORT := 24680
 const HOST_ID := 1
+const Tuning := preload("res://sim/tuning.gd")
 ## Every packet starts with this, then a DEFLATE-compressed var_to_bytes Dictionary.
 ## Compression keeps a snapshot inside one UDP packet (repeated keys shrink a lot).
 const MAGIC := 0xC0
@@ -46,6 +50,8 @@ var _was_connected := false
 var _connect_deadline := 0
 var _presses_sent := 0
 var _presses_seen := {}  # peer id -> ability presses already applied
+var _roles := {}  # Host: peer id -> Role key
+var _my_role := "damager"  # client: the Role this player has picked
 
 
 func is_host() -> bool:
@@ -59,6 +65,21 @@ func is_active() -> bool:
 ## Host: the connected clients' player ids, in join order.
 func peers() -> Array[int]:
 	return _peers.duplicate()
+
+
+## Host: the Role a client has picked ("damager" until it says otherwise).
+func role_of(id: int) -> String:
+	return _roles.get(id, "damager")
+
+
+## Client: picks this player's Role; the Host hears it now if connected, or
+## as soon as it accepts this player.
+func set_role(role: String) -> void:
+	if not Tuning.ROLES.has(role):
+		return
+	_my_role = role
+	if not _is_host and _was_connected:
+		_send(HOST_ID, {"t": "role", "role": role}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 
 
 ## Client: this player's id (its ENet peer id), or 0 until the Host has
@@ -99,6 +120,7 @@ func close() -> void:
 	_was_connected = false
 	_presses_sent = 0
 	_presses_seen.clear()
+	_roles.clear()
 
 
 ## Host: fixes the Party (no one else can join) and tells every client to start.
@@ -175,10 +197,16 @@ func _handle(from: int, msg: Dictionary) -> void:
 				"ability": presses > _presses_seen.get(from, 0)}
 			_presses_seen[from] = maxi(presses, _presses_seen.get(from, 0))
 			input_received.emit(from, input)
+		[true, "role"]:
+			var role: Variant = msg.get("role")
+			if from in _peers and role is String and Tuning.ROLES.has(role) and _roles.get(from) != role:
+				_roles[from] = role
+				peer_role_changed.emit(from, role)
 		[false, "welcome"]:
 			if not _was_connected:
 				_was_connected = true
 				_set_timeout(_peer.get_peer(HOST_ID))
+				set_role(_my_role)
 				connected.emit()
 		[false, "start"]:
 			if msg.get("party") is Array and msg.get("level") is String:
@@ -203,6 +231,7 @@ func _on_peer_disconnected(id: int) -> void:
 	if _is_host and id in _peers:
 		_peers.erase(id)
 		_presses_seen.erase(id)
+		_roles.erase(id)
 		peer_left.emit(id)
 
 

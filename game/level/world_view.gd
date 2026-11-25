@@ -41,6 +41,9 @@ func push_snapshot(snapshot: Dictionary) -> void:
 				_effects.append({"type": "blast", "at": ev["position"], "radius": ev["radius"], "age": 0.0, "life": 0.35})
 			"killed":
 				_effects.append({"type": "killed", "at": ev["position"], "age": 0.0, "life": 0.3})
+			"stun_shot":
+				_effects.append({"type": "stun_shot", "from": ev["from"], "direction": ev["direction"],
+					"range": ev["range"], "angle": deg_to_rad(ev["angle"]), "age": 0.0, "life": 0.3})
 
 
 ## Fraction of the way from the previous to the current snapshot (0..1).
@@ -104,6 +107,18 @@ func _draw() -> void:
 	for e in _effects:
 		var t: float = e["age"] / e["life"]
 		match e["type"]:
+			"stun_shot":
+				# A wedge that sweeps out to its full reach, then fades.
+				var c := UI.ROLE_COLORS[1]
+				var origin: Vector2 = e["from"]
+				var reach: float = e["range"] * minf(t * 4.0, 1.0)
+				var mid: float = (e["direction"] as Vector2).angle()
+				var half: float = e["angle"] / 2.0
+				var pts := PackedVector2Array([origin])
+				for i in 25:
+					pts.append(origin + Vector2.from_angle(mid - half + 2.0 * half * i / 24.0) * reach)
+				draw_colored_polygon(pts, Color(c, 0.3 * (1.0 - t)))
+				draw_arc(origin, reach, mid - half, mid + half, 24, Color(c, 0.9 * (1.0 - t)), 3.0)
 			"blast":
 				var c := UI.ROLE_COLORS[0]
 				c.a = 0.5 * (1.0 - t)
@@ -115,8 +130,11 @@ func _draw() -> void:
 	var r_enemy: float = Tuning.ENEMIES["grunt"]["radius"]
 	for g in _lerped("enemies"):
 		var pos: Vector2 = g["position"]
-		draw_circle(pos, r_enemy, UI.ENEMY)
+		var stunned: bool = g.get("stunned", false)
+		draw_circle(pos, r_enemy, UI.ENEMY.lerp(UI.MUTED, 0.55) if stunned else UI.ENEMY)
 		draw_arc(pos, r_enemy, 0, TAU, 24, UI.ENEMY.darkened(0.4), 2.0)
+		if stunned:
+			_stun_mark(pos, r_enemy)
 		if g["health"] < g["max_health"]:
 			_bar(pos + Vector2(-16, -r_enemy - 10), 32.0, g["health"] / g["max_health"], UI.ENEMY)
 
@@ -174,3 +192,12 @@ func _shot(e: Dictionary) -> void:
 	elif e["hit"]:
 		var t: float = (e["age"] - e["travel"]) / SPARK_LIFE
 		draw_circle(to, 4.0 + 8.0 * t, Color(1, 0.9, 0.6, 0.8 * (1.0 - t)))
+
+
+## Stunned: a Support-blue ring with three dots circling it.
+func _stun_mark(pos: Vector2, radius: float) -> void:
+	var c := UI.ROLE_COLORS[1]
+	draw_arc(pos, radius + 4.0, 0, TAU, 24, Color(c, 0.9), 2.0)
+	var spin := Time.get_ticks_msec() / 250.0
+	for i in 3:
+		draw_circle(pos + Vector2.from_angle(spin + TAU * i / 3.0) * (radius + 4.0), 3.0, Color.WHITE)

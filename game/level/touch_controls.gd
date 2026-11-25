@@ -16,6 +16,7 @@ var blocked_rects: Array[Rect2] = []
 var ability_cooldown_fraction := 0.0
 var ability_label := "BLAST"
 var ability_enabled := true
+var ability_color: Color = UI.ROLE_COLORS[0]
 
 var _fingers := {}  # touch index -> "move" | "aim" | "ability"
 var _base := {"move": Vector2.ZERO, "aim": Vector2.ZERO}
@@ -142,12 +143,12 @@ func _draw() -> void:
 
 	var c := _ability_center()
 	var ready := ability_enabled and ability_cooldown_fraction <= 0.0
-	var fill := UI.ROLE_COLORS[0] if ready else UI.CARD
+	var fill := ability_color if ready else UI.CARD
 	if _ability_held:
 		fill = fill.lightened(0.25)
 	draw_circle(c, ABILITY_RADIUS, Color(fill, 0.9))
 	if ability_enabled and ability_cooldown_fraction > 0.0:
-		draw_arc(c, ABILITY_RADIUS - 4, -PI / 2, -PI / 2 + TAU * (1.0 - ability_cooldown_fraction), 48, UI.ROLE_COLORS[0], 6.0)
+		draw_arc(c, ABILITY_RADIUS - 4, -PI / 2, -PI / 2 + TAU * (1.0 - ability_cooldown_fraction), 48, ability_color, 6.0)
 	draw_arc(c, ABILITY_RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.7), 2.0)
 	draw_string(font, c + Vector2(-ABILITY_RADIUS, 6), ability_label if ability_enabled else "—",
 		HORIZONTAL_ALIGNMENT_CENTER, ABILITY_RADIUS * 2, 15, Color.WHITE)

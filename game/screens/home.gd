@@ -14,7 +14,7 @@ func build() -> void:
 	join.pressed.connect(func(): navigate.emit("permission", {"next": "join"}))
 	root.add_child(join)
 	var practice := button("Practice solo")
-	practice.pressed.connect(func(): navigate.emit("level", {"role": "damager"}))
+	practice.pressed.connect(func(): navigate.emit("practice", {}))
 	root.add_child(practice)
 	var lan := button("LAN test (2+ players)")
 	lan.pressed.connect(func(): navigate.emit("lan_test", {}))

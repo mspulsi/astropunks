@@ -106,6 +106,14 @@ func refresh_loadouts() -> String:
 	return ""
 
 
+## The Role key ("damager", ...) of the active Loadout, or "damager".
+func active_role_key() -> String:
+	for l in loadouts:
+		if l["active"]:
+			return ROLE_KEYS[l["role"]]
+	return "damager"
+
+
 func find_loadout(id: String) -> Dictionary:
 	for l in loadouts:
 		if l["id"] == id:

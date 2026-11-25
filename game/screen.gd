@@ -83,6 +83,46 @@ func label(text: String, muted := false, size := 16, wrap := true) -> Label:
 	return l
 
 
+## Three toggle buttons, one per Role, starting on `initial` if given, else
+## the active Loadout's Role.
+## on_change(role_key) is called on every pick, including the starting one.
+## If the Loadouts haven't been loaded yet, they are, and the start moves to
+## the active Loadout's Role unless the player has already picked.
+func role_picker(on_change: Callable, initial := "") -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var group := ButtonGroup.new()
+	var touched := [false]
+	var buttons := {}
+	for i in Store.ROLES.size():
+		var key: String = Store.ROLE_KEYS[i]
+		var b := Button.new()
+		b.text = Store.ROLES[i].replace("/", "/\n")  # "Support/Tank" won't fit one line on a phone
+		b.toggle_mode = true
+		b.button_group = group
+		b.custom_minimum_size.y = 60
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_color_override("font_pressed_color", UI.ROLE_COLORS[i])
+		b.add_theme_color_override("font_hover_pressed_color", UI.ROLE_COLORS[i])
+		b.add_theme_stylebox_override("pressed", UI.flat(UI.CARD, UI.ROLE_COLORS[i], 2))
+		b.pressed.connect(func():
+			touched[0] = true
+			on_change.call(key))
+		buttons[key] = b
+		row.add_child(b)
+	var select := func(key: String):
+		buttons[key].set_pressed_no_signal(true)
+		on_change.call(key)
+	select.call(initial if Store.ROLE_KEYS.has(initial) else Store.active_role_key())
+	if initial == "" and Store.loadouts.is_empty() and Store.signed_in:
+		var later := func():
+			await Store.refresh_loadouts()
+			if is_instance_valid(row) and row.is_inside_tree() and not touched[0]:
+				select.call(Store.active_role_key())
+		later.call()
+	return row
+
+
 func spacer() -> Control:
 	var s := Control.new()
 	s.size_flags_vertical = Control.SIZE_EXPAND_FILL

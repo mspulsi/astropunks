@@ -240,3 +240,24 @@ func test_a_busy_snapshot_fits_in_one_packet() -> void:
 	sim.step()
 	var size := NetSession.encode({"t": "snap", "s": sim.snapshot()}).size()
 	check(size < 1200, "4 players + 30 grunts is %d bytes, under one UDP packet" % size)
+
+
+func test_a_client_role_reaches_the_host_before_and_after_connecting() -> void:
+	var port := _port()
+	var host := _session()
+	host.host(port)
+	var client := _session()
+	client.set_role("support_tank")  # picked before joining
+	client.join("127.0.0.1", port)
+	var changes := []
+	host.peer_role_changed.connect(func(id: int, role: String): changes.append([id, role]))
+	check(await _until(func() -> bool: return host.role_of(client.my_id()) == "support_tank" and client.my_id() != 0),
+		"the Role picked before joining arrives")
+	client.set_role("healer_enhancer")
+	check(await _until(func() -> bool: return host.role_of(client.my_id()) == "healer_enhancer"), "a later change arrives")
+	client.set_role("wizard")
+	client._send(1, {"t": "role", "role": "wizard"}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	await _until(func() -> bool: return false, 0.3)
+	check_eq(host.role_of(client.my_id()), "healer_enhancer", "an unknown Role is ignored")
+	check_eq(changes.back(), [client.my_id(), "healer_enhancer"], "the Host is told about changes")
+	await _cleanup()

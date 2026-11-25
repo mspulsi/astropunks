@@ -18,6 +18,7 @@ const SCREENS := {
 	"level": preload("res://level/level.gd"),
 	"level_end": preload("res://screens/level_end.gd"),
 	"lan_test": preload("res://screens/lan_test.gd"),
+	"practice": preload("res://screens/practice.gd"),
 }
 
 var _stack: Array = []  # entries are [name, args]
@@ -49,6 +50,7 @@ func _ready() -> void:
 ## Developer aid for two instances on one computer (ticket 08):
 ##   -- --host [--autostart] [--demo]      host the LAN test game
 ##   -- --join=127.0.0.1 [--demo]          join it
+## Either takes --role=<damager|support_tank|healer_enhancer>.
 ## --autostart starts the Level as soon as someone joins; --demo lets bots play.
 func _open_lan_test(user_args: PackedStringArray) -> void:
 	Store.use_sample_data()
@@ -56,17 +58,22 @@ func _open_lan_test(user_args: PackedStringArray) -> void:
 	for arg in user_args:
 		if arg.begins_with("--join="):
 			args.merge({"auto": "join", "address": arg.trim_prefix("--join=")}, true)
+		elif arg.begins_with("--role="):
+			args["role"] = arg.trim_prefix("--role=")
 	_go("home", {"_root": true})
 	_go("lan_test", args)
 
 
 ## Developer aid for screenshots and recordings: opens one screen directly with
-## a sample signed-in Profile, e.g.  -- --screen=level --demo
+## a sample signed-in Profile, e.g.  -- --screen=level --demo [--role=support_tank]
 ## With --demo the Level is played by a bot. With --capture=<png> --after=<s>
 ## it saves a screenshot after that many seconds and quits.
 func _open_for_capture(screen: String, demo: bool) -> void:
 	Store.use_sample_data()
 	var args := {"demo": demo}
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--role="):
+			args["role"] = arg.trim_prefix("--role=")
 	match screen:
 		"loadout_edit":
 			args["id"] = Store.loadouts[0]["id"]
@@ -132,7 +139,7 @@ func _smoke() -> void:
 		["splash", {}], ["sign_in", {}], ["home", {}], ["loadouts", {}],
 		["loadout_edit", {"id": first_id}], ["history", {}], ["profile", {}],
 		["permission", {"next": "lobby_host"}], ["lobby_host", {}], ["join", {}],
-		["lobby_player", {}], ["lan_test", {}], ["level", {}],
+		["lobby_player", {}], ["lan_test", {}], ["practice", {}], ["level", {"role": "support_tank"}],
 		["level_end", {"outcome": "won", "time": 312.0, "waves": 3, "waves_cleared": 3, "kills": 16}],
 		["home", {}],
 	]

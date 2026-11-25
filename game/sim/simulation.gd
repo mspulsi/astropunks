@@ -20,12 +20,13 @@ extends RefCounted
 ## Snapshot (plain Variants, safe to send over the network):
 ##   tick: int
 ##   players: [{id, role, position, facing, health, max_health, downed, ability_cooldown}]
-##   enemies: [{id, kind, position, health, max_health}]
+##   enemies: [{id, kind, position, health, max_health, stunned}]
 ##   level:   {phase: "fight" | "breather" | "done", wave, waves, breather_left,
 ##             outcome: "" | "won" | "failed", time}
 ##   events:  things that happened during the latest step:
 ##            {type: "shot", player, from, to, width, hit (enemy id or -1)}
 ##            {type: "blast", player, position, radius}
+##            {type: "stun_shot", player, from, direction, range, angle (degrees), hits: [enemy ids]}
 ##            {type: "killed", enemy, position}
 ##            {type: "downed", player}
 ##            {type: "wave", wave}
@@ -124,7 +125,7 @@ func snapshot() -> Dictionary:
 	for e in _enemies:
 		enemies.append({
 			"id": e.id, "kind": e.kind, "position": e.position,
-			"health": e.health, "max_health": e.max_health,
+			"health": e.health, "max_health": e.max_health, "stunned": e.stun_left > 0.0,
 		})
 	var level := {
 		"phase": _phase, "wave": _wave, "waves": _waves().size(),
@@ -153,6 +154,8 @@ func _update_player(p: PlayerState) -> void:
 		match p.ability:
 			"blast":
 				_blast(p)
+			"stun_shot":
+				_stun_shot(p)
 
 
 ## Basic attack: a hitscan shot along the facing that hits the first enemy
@@ -194,10 +197,44 @@ func _blast(p: PlayerState) -> void:
 	_events.append({"type": "blast", "player": p.id, "position": center, "radius": a["radius"]})
 
 
+## Support/Tank ability: auto-aimed at the nearest enemy in range, a short
+## wide spread (a cone) that damages and stuns every enemy inside it.
+## With nothing in range it does not fire and the cooldown is not spent.
+func _stun_shot(p: PlayerState) -> void:
+	var a: Dictionary = Tuning.ABILITIES["stun_shot"]
+	var target := _nearest_enemy(p.position, a["range"])
+	if target == null:
+		return
+	p.cooldown = a["cooldown"]
+	var dir := p.position.direction_to(target.position)
+	if dir == Vector2.ZERO:
+		dir = p.facing
+	var half := deg_to_rad(a["angle"]) / 2.0
+	var hits := []
+	for e in _enemies:
+		var to := e.position - p.position
+		var dist := to.length()
+		if dist > a["range"] + e.radius:
+			continue
+		# Inside the cone, counting the enemy's body; touching enemies always count.
+		var slack := asin(minf(e.radius / dist, 1.0)) if dist > 0.0 else PI
+		if dist <= e.radius + Tuning.PLAYER_RADIUS or absf(dir.angle_to(to)) <= half + slack:
+			e.health = maxf(e.health - a["damage"], 0.0)
+			e.stun_left = maxf(e.stun_left, a["stun"])
+			hits.append(e.id)
+	_events.append({
+		"type": "stun_shot", "player": p.id, "from": p.position, "direction": dir,
+		"range": a["range"], "angle": a["angle"], "hits": hits,
+	})
+
+
 ## Grunt behavior: walk toward the nearest living player, stop at contact,
 ## and hit on contact once per attack interval.
 func _update_enemy(e: EnemyState) -> void:
 	e.attack_cooldown = _tick_down(e.attack_cooldown)
+	if e.stun_left > 0.0:
+		e.stun_left = _tick_down(e.stun_left)
+		return
 	var target := _nearest_living_player(e.position)
 	if target == null:
 		return
@@ -349,6 +386,7 @@ class EnemyState:
 	var contact_damage: float
 	var attack_interval: float
 	var attack_cooldown := 0.0
+	var stun_left := 0.0
 
 	func _init(p_id: int, p_kind: String, p_position: Vector2) -> void:
 		var stats: Dictionary = Tuning.ENEMIES[p_kind]

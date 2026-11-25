@@ -1,10 +1,10 @@
 extends Screen
 ## Milestone 0 debug Lobby (ticket 08): host a game, or join one by typing
 ## the Host's address on the same Wi-Fi. No discovery, Join Code or Roles
-## yet: everyone is a Damager, and the Party is whoever is connected when
-## the Host taps Start. The real Lobby replaces this in Milestone 1.
+## yet. Each player picks a Role here, and the Party is whoever is connected
+## when the Host taps Start. The real Lobby replaces this in Milestone 1.
 ##
-## args: auto ("host" | "join"), address, autostart (Host starts as soon as
+## args: auto ("host" | "join"), address, role, autostart (Host starts as soon as
 ## someone joins), demo (bots play). Used by the -- --host / --join= flags.
 
 const CFG := "user://lan.cfg"
@@ -16,6 +16,7 @@ var _join_btn: Button
 var _status: Label
 var _players: VBoxContainer
 var _start: Button
+var _role := "damager"
 var _leaving_for_level := false
 
 
@@ -40,6 +41,8 @@ func build() -> void:
 	_join_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_join_btn.pressed.connect(_join)
 	row.add_child(_join_btn)
+	root.add_child(label("Your Role", true, 14))
+	root.add_child(role_picker(_on_role_picked, args.get("role", "")))
 	_status = label("", true, 15)
 	root.add_child(_status)
 	_players = scroll_list(root)  # scrolls on its own, so Start always stays on screen
@@ -50,6 +53,7 @@ func build() -> void:
 
 	Net.peer_joined.connect(_on_peer_joined)
 	Net.peer_left.connect(_on_peer_changed)
+	Net.peer_role_changed.connect(_on_peer_role_changed)
 	Net.connected.connect(_on_connected)
 	Net.connection_failed.connect(_on_failed)
 	Net.host_lost.connect(_on_host_lost)
@@ -59,6 +63,21 @@ func build() -> void:
 			_host()
 		"join":
 			_join()
+
+
+func _on_role_picked(role: String) -> void:
+	_role = role
+	Net.set_role(role)
+	if Net.is_host():
+		_on_peer_changed(0)
+
+
+func _on_peer_role_changed(id: int, _role_key: String) -> void:
+	_on_peer_changed(id)
+
+
+func _role_name(key: String) -> String:
+	return Store.ROLES[maxi(Store.ROLE_KEYS.find(key), 0)]
 
 
 func _saved_address() -> String:
@@ -124,10 +143,20 @@ func _on_peer_joined(id: int) -> void:
 
 func _on_peer_changed(_id: int) -> void:
 	clear(_players)
-	card_row(_players).add_child(label("You (Host)  ·  Damager", false, 16, false))
+	_player_row("You (Host)", _role)
 	var ids := Net.peers()
 	for i in ids.size():
-		card_row(_players).add_child(label("Player %d  ·  Damager" % (i + 2), false, 16, false))
+		_player_row("Player %d" % (i + 2), Net.role_of(ids[i]))
+
+
+func _player_row(who: String, role: String) -> void:
+	var row := card_row(_players)
+	var name_label := label(who, false, 16, false)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_label)
+	var role_label := label(_role_name(role), false, 16, false)
+	role_label.add_theme_color_override("font_color", UI.ROLE_COLORS[maxi(Store.ROLE_KEYS.find(role), 0)])
+	row.add_child(role_label)
 
 
 func _start_level() -> void:
@@ -137,7 +166,8 @@ func _start_level() -> void:
 	for i in ids.size():
 		# Start spread out on a small circle so nobody overlaps.
 		var at := Vector2.ZERO if ids.size() == 1 else Vector2.from_angle(TAU * i / ids.size()) * 70.0
-		party.append({"id": ids[i], "role": "damager", "position": at})
+		var role := _role if ids[i] == NetSession.HOST_ID else Net.role_of(ids[i])
+		party.append({"id": ids[i], "role": role, "position": at})
 	Net.start_level(party, LEVEL)
 	_go_to_level("host", NetSession.HOST_ID, party)
 
@@ -156,6 +186,7 @@ func _go_to_level(mode: String, me: int, party: Array, level := LEVEL) -> void:
 
 func _exit_tree() -> void:
 	for link in [[Net.peer_joined, _on_peer_joined], [Net.peer_left, _on_peer_changed],
+			[Net.peer_role_changed, _on_peer_role_changed],
 			[Net.connected, _on_connected], [Net.connection_failed, _on_failed],
 			[Net.host_lost, _on_host_lost], [Net.started, _on_started]]:
 		(link[0] as Signal).disconnect(link[1])
