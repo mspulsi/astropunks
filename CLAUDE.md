@@ -46,8 +46,8 @@ The game is an in-person co-op iPhone game in Godot 4.7 (`game/`). Spec and tick
 
 ### Where things stand (2026-11-24)
 
-- **Done:** tickets 01–03, 06–08, 10 and 11. Two players play over ENet, and the Damager and the Support/Tank stun shot are tuned.
-- **Suggested next:** 12 (Healer/Enhancer heal zone, completing the three Roles), then 13 (armored enemy).
+- **Done:** tickets 01–03, 06–08 and 10–12. Two players play over ENet, and all three Roles have their abilities: the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone.
+- **Suggested next:** 13 (armored enemy and armor-break).
 - **Waiting on the user:**
   - 14 needs the user to decide what bleed-out means.
   - 09 (the BLE spike) needs a second iPhone.

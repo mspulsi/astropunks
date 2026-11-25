@@ -19,14 +19,17 @@ extends RefCounted
 ##
 ## Snapshot (plain Variants, safe to send over the network):
 ##   tick: int
-##   players: [{id, role, position, facing, health, max_health, downed, ability_cooldown}]
+##   players: [{id, role, position, facing, health, max_health, downed, ability_cooldown,
+##              buffed (standing in a heal zone)}]
 ##   enemies: [{id, kind, position, health, max_health, stunned}]
+##   zones:   [{id, player, position, radius, time_left}]   heal zones on the ground
 ##   level:   {phase: "fight" | "breather" | "done", wave, waves, breather_left,
 ##             outcome: "" | "won" | "failed", time}
 ##   events:  things that happened during the latest step:
 ##            {type: "shot", player, from, to, width, hit (enemy id or -1)}
 ##            {type: "blast", player, position, radius}
 ##            {type: "stun_shot", player, from, direction, range, angle (degrees), hits: [enemy ids]}
+##            {type: "heal_zone", player, position, radius, duration}
 ##            {type: "killed", enemy, position}
 ##            {type: "downed", player}
 ##            {type: "wave", wave}
@@ -46,6 +49,8 @@ var _tick := 0
 var _players: Array[PlayerState] = []
 var _enemies: Array[EnemyState] = []
 var _next_enemy_id := 1
+var _zones: Array[Dictionary] = []  # {id, player, position, radius, time_left}
+var _next_zone_id := 1
 var _events: Array[Dictionary] = []
 var _level := {}
 var _wave := 0
@@ -55,14 +60,17 @@ var _outcome := ""
 var _rng := RandomNumberGenerator.new()
 
 
-## party: one entry per player, {id: int, role: String, position: Vector2 (optional)}.
+## party: one entry per player, {id: int, role: String, position: Vector2 (optional),
+## health: float (optional, defaults to the Role's max; 0 starts Downed)}.
 ## Roles are the keys of Tuning.ROLES. level: a Level definition (see above).
 func _init(party: Array, level := {}) -> void:
 	assert(party.size() >= 1 and party.size() <= Tuning.MAX_PARTY, "Party must have 1-%d players" % Tuning.MAX_PARTY)
 	for entry: Dictionary in party:
 		var role: String = entry.get("role", "damager")
 		assert(Tuning.ROLES.has(role), "Unknown role: %s" % role)
-		_players.append(PlayerState.new(entry["id"], role, entry.get("position", Vector2.ZERO)))
+		var p := PlayerState.new(entry["id"], role, entry.get("position", Vector2.ZERO))
+		p.health = clampf(entry.get("health", p.max_health), 0.0, p.max_health)
+		_players.append(p)
 	_level = level
 	_rng.seed = level.get("seed", 1)
 
@@ -101,6 +109,7 @@ func step() -> void:
 	_events.clear()
 	if _tick == 1:
 		_start_next_wave()
+	_update_zones()
 	for p in _players:
 		_update_player(p)
 	for i in range(_enemies.size() - 1, -1, -1):
@@ -119,7 +128,7 @@ func snapshot() -> Dictionary:
 		players.append({
 			"id": p.id, "role": p.role, "position": p.position, "facing": p.facing,
 			"health": p.health, "max_health": p.max_health, "downed": p.is_downed(),
-			"ability_cooldown": p.cooldown,
+			"ability_cooldown": p.cooldown, "buffed": p.buffed,
 		})
 	var enemies := []
 	for e in _enemies:
@@ -131,7 +140,8 @@ func snapshot() -> Dictionary:
 		"phase": _phase, "wave": _wave, "waves": _waves().size(),
 		"breather_left": _breather_left, "outcome": _outcome, "time": _tick * DT,
 	}
-	return {"tick": _tick, "players": players, "enemies": enemies, "level": level, "events": _events.duplicate(true)}
+	return {"tick": _tick, "players": players, "enemies": enemies, "zones": _zones.duplicate(true),
+		"level": level, "events": _events.duplicate(true)}
 
 
 # --- rules -------------------------------------------------------------------
@@ -156,6 +166,8 @@ func _update_player(p: PlayerState) -> void:
 				_blast(p)
 			"stun_shot":
 				_stun_shot(p)
+			"heal_zone":
+				_heal_zone(p)
 
 
 ## Basic attack: a hitscan shot along the facing that hits the first enemy
@@ -174,7 +186,7 @@ func _shoot(p: PlayerState) -> void:
 			hit = e
 			hit_along = maxf(along - e.radius, 0.0)
 	if hit != null:
-		hit.health = maxf(hit.health - a["damage"], 0.0)
+		hit.health = maxf(hit.health - _damage(p, a["damage"]), 0.0)
 	_events.append({
 		"type": "shot", "player": p.id, "from": p.position,
 		"to": p.position + p.facing * hit_along, "width": half_width * 2.0, "hit": hit.id if hit != null else -1,
@@ -193,7 +205,7 @@ func _blast(p: PlayerState) -> void:
 	var center := target.position
 	for e in _enemies:
 		if e.position.distance_to(center) <= a["radius"] + e.radius:
-			e.health = maxf(e.health - a["damage"], 0.0)
+			e.health = maxf(e.health - _damage(p, a["damage"]), 0.0)
 	_events.append({"type": "blast", "player": p.id, "position": center, "radius": a["radius"]})
 
 
@@ -219,13 +231,44 @@ func _stun_shot(p: PlayerState) -> void:
 		# Inside the cone, counting the enemy's body; touching enemies always count.
 		var slack := asin(minf(e.radius / dist, 1.0)) if dist > 0.0 else PI
 		if dist <= e.radius + Tuning.PLAYER_RADIUS or absf(dir.angle_to(to)) <= half + slack:
-			e.health = maxf(e.health - a["damage"], 0.0)
+			e.health = maxf(e.health - _damage(p, a["damage"]), 0.0)
 			e.stun_left = maxf(e.stun_left, a["stun"])
 			hits.append(e.id)
 	_events.append({
 		"type": "stun_shot", "player": p.id, "from": p.position, "direction": dir,
 		"range": a["range"], "angle": a["angle"], "hits": hits,
 	})
+
+
+## Healer/Enhancer ability: a zone on the ground at the Healer's feet. Needs
+## no target, so it always fires when ready. It takes effect from the next step.
+func _heal_zone(p: PlayerState) -> void:
+	var a: Dictionary = Tuning.ABILITIES["heal_zone"]
+	p.cooldown = a["cooldown"]
+	_zones.append({"id": _next_zone_id, "player": p.id, "position": p.position,
+		"radius": a["radius"], "time_left": a["duration"]})
+	_next_zone_id += 1
+	_events.append({"type": "heal_zone", "player": p.id, "position": p.position,
+		"radius": a["radius"], "duration": a["duration"]})
+
+
+## Ages heal zones, then heals and buffs every standing player inside one.
+## Downed players are left alone: getting them up is a revive's job.
+func _update_zones() -> void:
+	for z in _zones:
+		z["time_left"] = _tick_down(z["time_left"])
+	_zones = _zones.filter(func(z: Dictionary) -> bool: return z["time_left"] > 0.0)
+	var heal: float = Tuning.ABILITIES["heal_zone"]["heal_per_second"] * DT
+	for p in _players:
+		p.buffed = not p.is_downed() and _zones.any(func(z: Dictionary) -> bool:
+			return p.position.distance_to(z["position"]) <= z["radius"])
+		if p.buffed:
+			p.health = minf(p.health + heal, p.max_health)
+
+
+## Damage a player deals, after the heal zone's boost.
+func _damage(p: PlayerState, base: float) -> float:
+	return base * Tuning.ABILITIES["heal_zone"]["damage_multiplier"] if p.buffed else base
 
 
 ## Grunt behavior: walk toward the nearest living player, stop at contact,
@@ -359,6 +402,7 @@ class PlayerState:
 	var move := Vector2.ZERO
 	var aim := Vector2.ZERO
 	var ability_pressed := false
+	var buffed := false
 
 	func _init(p_id: int, p_role: String, p_position: Vector2) -> void:
 		var stats: Dictionary = Tuning.ROLES[p_role]

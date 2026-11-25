@@ -4,7 +4,7 @@ extends Screen
 const ABOUT := {
 	"damager": "Fast shots and an auto-aimed BLAST that hits every enemy in an area.",
 	"support_tank": "Twice the health. STUN fires a wide shot that freezes every enemy along it.",
-	"healer_enhancer": "Fragile. The heal zone ability comes in a later update.",
+	"healer_enhancer": "Fragile. HEAL drops a zone at your feet: anyone standing in it heals and hits harder.",
 }
 
 var _role := "damager"

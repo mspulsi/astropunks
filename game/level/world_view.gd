@@ -1,6 +1,6 @@
 extends Node2D
-## Draws the Level from simulation snapshots: arena, players, grunts and short
-## effects for shots, blasts and kills. The camera follows `me` (the local
+## Draws the Level from simulation snapshots: arena, heal zones, players,
+## grunts and short effects for shots, blasts, stuns, zone drops and kills. The camera follows `me` (the local
 ## player), and positions are interpolated between the last two snapshots so
 ## 30 Hz simulation ticks look smooth at the display's frame rate.
 
@@ -41,6 +41,8 @@ func push_snapshot(snapshot: Dictionary) -> void:
 				_effects.append({"type": "blast", "at": ev["position"], "radius": ev["radius"], "age": 0.0, "life": 0.35})
 			"killed":
 				_effects.append({"type": "killed", "at": ev["position"], "age": 0.0, "life": 0.3})
+			"heal_zone":
+				_effects.append({"type": "heal_zone", "at": ev["position"], "radius": ev["radius"], "age": 0.0, "life": 0.4})
 			"stun_shot":
 				_effects.append({"type": "stun_shot", "from": ev["from"], "direction": ev["direction"],
 					"range": ev["range"], "angle": deg_to_rad(ev["angle"]), "age": 0.0, "life": 0.3})
@@ -104,6 +106,9 @@ func _draw() -> void:
 			y += step
 		draw_rect(r, UI.LINE, false, 6.0)
 
+	for z: Dictionary in _curr.get("zones", []):
+		_heal_zone(z)
+
 	for e in _effects:
 		var t: float = e["age"] / e["life"]
 		match e["type"]:
@@ -119,6 +124,9 @@ func _draw() -> void:
 					pts.append(origin + Vector2.from_angle(mid - half + 2.0 * half * i / 24.0) * reach)
 				draw_colored_polygon(pts, Color(c, 0.3 * (1.0 - t)))
 				draw_arc(origin, reach, mid - half, mid + half, 24, Color(c, 0.9 * (1.0 - t)), 3.0)
+			"heal_zone":
+				# A ring that ripples out to the zone's edge as it lands.
+				draw_arc(e["at"], e["radius"] * (0.3 + 0.7 * t), 0, TAU, 48, Color(UI.ROLE_COLORS[2], 1.0 - t), 5.0)
 			"blast":
 				var c := UI.ROLE_COLORS[0]
 				c.a = 0.5 * (1.0 - t)
@@ -152,6 +160,8 @@ func _draw() -> void:
 		var f: Vector2 = p["facing"]
 		var tip := pos + f * (r_player + 9)
 		draw_colored_polygon(PackedVector2Array([tip, pos + f.rotated(2.4) * r_player, pos + f.rotated(-2.4) * r_player]), color.lightened(0.3))
+		if p.get("buffed", false):
+			_buff_mark(pos, r_player)
 		draw_circle(pos, r_player, color)
 		if p["id"] == me:
 			draw_arc(pos, r_player + 3, 0, TAU, 32, Color.WHITE, 2.0)
@@ -192,6 +202,37 @@ func _shot(e: Dictionary) -> void:
 	elif e["hit"]:
 		var t: float = (e["age"] - e["travel"]) / SPARK_LIFE
 		draw_circle(to, 4.0 + 8.0 * t, Color(1, 0.9, 0.6, 0.8 * (1.0 - t)))
+
+
+## A heal zone on the ground: a soft Healer-green disc with a slowly turning
+## dashed edge. It fades and blinks in its last second so players know to move on.
+func _heal_zone(z: Dictionary) -> void:
+	var c := UI.ROLE_COLORS[2]
+	var left: float = z["time_left"]
+	var fade := 1.0
+	if left < 1.0:
+		fade = 0.35 + 0.65 * absf(sin(left * TAU * 2.0))
+	var pos: Vector2 = z["position"]
+	var radius: float = z["radius"]
+	draw_circle(pos, radius, Color(c, 0.16 * fade))
+	var spin := Time.get_ticks_msec() / 2000.0
+	for i in 16:
+		var a := spin + TAU * i / 16.0
+		draw_arc(pos, radius, a, a + TAU / 32.0, 6, Color(c, 0.85 * fade), 4.0)
+	# A small plus in the middle.
+	draw_line(pos + Vector2(-10, 0), pos + Vector2(10, 0), Color(c, 0.6 * fade), 4.0)
+	draw_line(pos + Vector2(0, -10), pos + Vector2(0, 10), Color(c, 0.6 * fade), 4.0)
+
+
+## Buffed (standing in a heal zone): a pulsing Healer-green glow and a plus
+## floating above the player.
+func _buff_mark(pos: Vector2, radius: float) -> void:
+	var c := UI.ROLE_COLORS[2]
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 150.0)
+	draw_circle(pos, radius + 7.0 + 2.0 * pulse, Color(c, 0.25 + 0.15 * pulse))
+	var top := pos + Vector2(0, -radius - 14.0)
+	draw_line(top + Vector2(-5, 0), top + Vector2(5, 0), c, 3.0)
+	draw_line(top + Vector2(0, -5), top + Vector2(0, 5), c, 3.0)
 
 
 ## Stunned: a Support-blue ring with three dots circling it.

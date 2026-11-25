@@ -15,7 +15,7 @@ const Tuning := preload("res://sim/tuning.gd")
 const WorldView := preload("res://level/world_view.gd")
 const TouchControls := preload("res://level/touch_controls.gd")
 const MAX_STEPS_PER_FRAME := 5
-const ABILITY_LABELS := {"blast": "BLAST", "stun_shot": "STUN"}
+const ABILITY_LABELS := {"blast": "BLAST", "stun_shot": "STUN", "heal_zone": "HEAL"}
 ## Client playback: start once this many snapshots are buffered, and skip
 ## ahead when more than BUFFER_MAX are waiting.
 const BUFFER_START := 2
@@ -301,6 +301,7 @@ func _toast(text: String) -> void:
 
 ## Demo mode (developer aid for recordings): a simple bot that circles the
 ## nearest grunt at a distance, shoots it, and blasts when grunts bunch up.
+## A Healer bot drops its zone when grunts come close.
 func _bot_input() -> Dictionary:
 	var snap := _latest
 	if snap.is_empty():
@@ -328,7 +329,8 @@ func _bot_input() -> Dictionary:
 		"move": (side + keep_away).limit_length(1.0),
 		"aim": to.normalized(),
 		"attack": to.length() < 430.0,
-		"ability": near_count >= 2 or (_role == "support_tank" and to.length() < Tuning.ABILITIES["stun_shot"]["range"]),
+		"ability": near_count >= 2 or (_role == "support_tank" and to.length() < Tuning.ABILITIES["stun_shot"]["range"])
+			or (_role == "healer_enhancer" and to.length() < 300.0),
 	}
 
 

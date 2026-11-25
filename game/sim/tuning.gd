@@ -15,8 +15,8 @@ const ROLES := {
 		"attack": {"damage": 20.0, "interval": 0.25, "range": 450.0, "width": 36.0}},
 	"support_tank": {"max_health": 200.0, "speed": 190.0, "ability": "stun_shot",
 		"attack": {"damage": 12.0, "interval": 0.3, "range": 350.0, "width": 36.0}},
-	# The heal zone comes in ticket 12.
-	"healer_enhancer": {"max_health": 70.0, "speed": 230.0, "ability": "",
+	# Fragile on purpose (spec story 44): protecting the Healer is teamwork.
+	"healer_enhancer": {"max_health": 70.0, "speed": 230.0, "ability": "heal_zone",
 		"attack": {"damage": 8.0, "interval": 0.3, "range": 400.0, "width": 36.0}},
 }
 
@@ -27,6 +27,13 @@ const ABILITIES := {
 	# (angle in degrees) that stuns every enemy inside
 	# it (no moving, no attacking). Playtest: a long narrow band felt wrong, and 150 or 120 degrees too wide.
 	"stun_shot": {"range": 260.0, "angle": 80.0, "damage": 10.0, "stun": 2.0, "cooldown": 6.0},
+	# Placed at the Healer's feet (no target needed) and fixed there for
+	# duration seconds. A standing player whose center is inside radius heals
+	# heal_per_second (up to max health) and deals damage_multiplier times
+	# damage with attacks and abilities. Overlapping zones do not stack.
+	# First numbers (ticket 12), not yet playtested.
+	"heal_zone": {"radius": 110.0, "duration": 5.0, "heal_per_second": 12.0,
+		"damage_multiplier": 1.5, "cooldown": 10.0},
 }
 
 const ENEMIES := {
