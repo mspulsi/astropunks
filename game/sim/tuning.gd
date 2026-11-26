@@ -36,17 +36,27 @@ const ABILITIES := {
 		"damage_multiplier": 1.5, "cooldown": 10.0},
 }
 
+## armor (optional): while intact the enemy takes only damage_taken of any
+## damage. A Support/Tank stun shot breaks it for break seconds, when it takes
+## full damage: the window for the Damagers to blast.
 const ENEMIES := {
 	"grunt": {"max_health": 100.0, "speed": 120.0, "radius": 14.0, "contact_damage": 10.0, "attack_interval": 1.0},
+	# First numbers (ticket 13), not yet playtested. Slower, bigger and
+	# harder-hitting than a grunt; about 25 blasts to kill with its armor on, 5 with it broken.
+	"armored": {"max_health": 300.0, "speed": 90.0, "radius": 20.0, "contact_damage": 15.0, "attack_interval": 1.0,
+		"armor": {"damage_taken": 0.2, "break": 4.0}},
 }
 
-## Level definitions. waves: grunts per wave for a Party of one, plus
-## grunts_per_extra_player for each extra player (Party-size scaling).
+## Level definitions. waves: grunts (and armored enemies) per wave for a Party
+## of one, plus grunts_per_extra_player for each extra player (Party-size
+## scaling). A wave with armored enemies adds armored_per_extra_player for each
+## extra player, rounded down; a wave without any stays without.
 ## breather: seconds of calm between waves. arena: playable size, centered on 0.
 const LEVELS := {
 	"practice": {
-		"waves": [{"grunts": 3}, {"grunts": 5}, {"grunts": 8}],
+		"waves": [{"grunts": 3}, {"grunts": 5, "armored": 1}, {"grunts": 6, "armored": 2}],
 		"grunts_per_extra_player": 2,
+		"armored_per_extra_player": 0.5,
 		"breather": 6.0,
 		"spawn_distance": 520.0,
 		"arena": Vector2(2400, 1600),

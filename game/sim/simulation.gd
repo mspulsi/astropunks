@@ -21,7 +21,8 @@ extends RefCounted
 ##   tick: int
 ##   players: [{id, role, position, facing, health, max_health, downed, ability_cooldown,
 ##              buffed (standing in a heal zone)}]
-##   enemies: [{id, kind, position, health, max_health, stunned}]
+##   enemies: [{id, kind, position, health, max_health, stunned,
+##              armor: "none" | "intact" | "broken", armor_back_in (seconds, 0 unless broken)}]
 ##   zones:   [{id, player, position, radius, time_left}]   heal zones on the ground
 ##   level:   {phase: "fight" | "breather" | "done", wave, waves, breather_left,
 ##             outcome: "" | "won" | "failed", time}
@@ -135,6 +136,7 @@ func snapshot() -> Dictionary:
 		enemies.append({
 			"id": e.id, "kind": e.kind, "position": e.position,
 			"health": e.health, "max_health": e.max_health, "stunned": e.stun_left > 0.0,
+			"armor": e.armor_state(), "armor_back_in": e.armor_broken_left,
 		})
 	var level := {
 		"phase": _phase, "wave": _wave, "waves": _waves().size(),
@@ -186,7 +188,7 @@ func _shoot(p: PlayerState) -> void:
 			hit = e
 			hit_along = maxf(along - e.radius, 0.0)
 	if hit != null:
-		hit.health = maxf(hit.health - _damage(p, a["damage"]), 0.0)
+		hit.hurt(_damage(p, a["damage"]))
 	_events.append({
 		"type": "shot", "player": p.id, "from": p.position,
 		"to": p.position + p.facing * hit_along, "width": half_width * 2.0, "hit": hit.id if hit != null else -1,
@@ -205,12 +207,13 @@ func _blast(p: PlayerState) -> void:
 	var center := target.position
 	for e in _enemies:
 		if e.position.distance_to(center) <= a["radius"] + e.radius:
-			e.health = maxf(e.health - _damage(p, a["damage"]), 0.0)
+			e.hurt(_damage(p, a["damage"]))
 	_events.append({"type": "blast", "player": p.id, "position": center, "radius": a["radius"]})
 
 
 ## Support/Tank ability: auto-aimed at the nearest enemy in range, a short
-## wide spread (a cone) that damages and stuns every enemy inside it.
+## wide spread (a cone) that damages and stuns every enemy inside it, and
+## breaks the armor of every armored enemy it hits.
 ## With nothing in range it does not fire and the cooldown is not spent.
 func _stun_shot(p: PlayerState) -> void:
 	var a: Dictionary = Tuning.ABILITIES["stun_shot"]
@@ -231,7 +234,8 @@ func _stun_shot(p: PlayerState) -> void:
 		# Inside the cone, counting the enemy's body; touching enemies always count.
 		var slack := asin(minf(e.radius / dist, 1.0)) if dist > 0.0 else PI
 		if dist <= e.radius + Tuning.PLAYER_RADIUS or absf(dir.angle_to(to)) <= half + slack:
-			e.health = maxf(e.health - _damage(p, a["damage"]), 0.0)
+			e.break_armor()  # first, so the stun shot itself lands in full
+			e.hurt(_damage(p, a["damage"]))
 			e.stun_left = maxf(e.stun_left, a["stun"])
 			hits.append(e.id)
 	_events.append({
@@ -271,10 +275,12 @@ func _damage(p: PlayerState, base: float) -> float:
 	return base * Tuning.ABILITIES["heal_zone"]["damage_multiplier"] if p.buffed else base
 
 
-## Grunt behavior: walk toward the nearest living player, stop at contact,
-## and hit on contact once per attack interval.
+## Enemy behavior (grunts and armored alike): walk toward the nearest living
+## player, stop at contact, and hit on contact once per attack interval.
+## Broken armor comes back when its timer runs out, stunned or not.
 func _update_enemy(e: EnemyState) -> void:
 	e.attack_cooldown = _tick_down(e.attack_cooldown)
+	e.armor_broken_left = _tick_down(e.armor_broken_left)
 	if e.stun_left > 0.0:
 		e.stun_left = _tick_down(e.stun_left)
 		return
@@ -327,8 +333,19 @@ func _start_next_wave() -> void:
 	_wave += 1
 	_phase = "fight"
 	_breather_left = 0.0
-	var count: int = _waves()[_wave - 1].get("grunts", 0) \
-		+ _level.get("grunts_per_extra_player", 0) * (_players.size() - 1)
+	var wave: Dictionary = _waves()[_wave - 1]
+	var extra := _players.size() - 1
+	var grunts: int = wave.get("grunts", 0) + _level.get("grunts_per_extra_player", 0) * extra
+	var armored: int = wave.get("armored", 0)
+	if armored > 0:
+		armored += floori(_level.get("armored_per_extra_player", 0.0) * extra)
+	var count := grunts + armored
+	# Armored enemies are spread evenly around the ring among the grunts.
+	var kinds := []
+	kinds.resize(count)
+	kinds.fill("grunt")
+	for k in armored:
+		kinds[floori((k + 0.5) * count / armored)] = "armored"
 	var center := Vector2.ZERO
 	for p in _players:
 		center += p.position
@@ -337,7 +354,7 @@ func _start_next_wave() -> void:
 	var start := _rng.randf() * TAU
 	for i in count:
 		var angle := start + TAU * i / count + _rng.randf_range(-0.2, 0.2)
-		spawn_enemy("grunt", _clamp_to_arena(center + Vector2.from_angle(angle) * distance, Tuning.ENEMIES["grunt"]["radius"]))
+		spawn_enemy(kinds[i], _clamp_to_arena(center + Vector2.from_angle(angle) * distance, Tuning.ENEMIES[kinds[i]]["radius"]))
 	_events.append({"type": "wave", "wave": _wave})
 
 
@@ -431,6 +448,8 @@ class EnemyState:
 	var attack_interval: float
 	var attack_cooldown := 0.0
 	var stun_left := 0.0
+	var armor: Dictionary  # {damage_taken, break}, empty for no armor
+	var armor_broken_left := 0.0
 
 	func _init(p_id: int, p_kind: String, p_position: Vector2) -> void:
 		var stats: Dictionary = Tuning.ENEMIES[p_kind]
@@ -443,3 +462,19 @@ class EnemyState:
 		radius = stats["radius"]
 		contact_damage = stats["contact_damage"]
 		attack_interval = stats["attack_interval"]
+		armor = stats.get("armor", {})
+
+	## Takes damage, cut down by intact armor.
+	func hurt(amount: float) -> void:
+		if armor_state() == "intact":
+			amount *= armor["damage_taken"]
+		health = maxf(health - amount, 0.0)
+
+	func break_armor() -> void:
+		if not armor.is_empty():
+			armor_broken_left = armor["break"]
+
+	func armor_state() -> String:
+		if armor.is_empty():
+			return "none"
+		return "broken" if armor_broken_left > 0.0 else "intact"

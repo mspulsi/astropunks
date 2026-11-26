@@ -46,9 +46,9 @@ The game is an in-person co-op iPhone game in Godot 4.7 (`game/`). Spec and tick
 
 ### Where things stand (2026-11-24)
 
-- **Done:** tickets 01–03, 06–08 and 10–12. Two players play over ENet, and all three Roles have their abilities: the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone.
-- **Suggested next:** 13 (armored enemy and armor-break).
+- **Done:** tickets 01–03, 06–08 and 10–13. Two players play over ENet, all three Roles have their abilities (the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone), and armored enemies need a stun to break their armor.
+- **Suggested next:** 14 (Downed and revive). Bleed-out is decided (see the ticket).
 - **Waiting on the user:**
-  - 14 needs the user to decide what bleed-out means.
+  - 14: does the 2-player auto-revive at the end of a Fight (spec story 59) stay?
   - 09 (the BLE spike) needs a second iPhone.
 - **Course deliverables still open:** 04 (Level history with an offline queue) and 05 (README and grader hand-off).

@@ -16,6 +16,8 @@ const TRACER_LENGTH := 70.0
 const SPARK_LIFE := 0.12
 ## The aim guide: a short band as wide as the shot, fading out.
 const AIM_GUIDE_LENGTH := 130.0
+const ARMOR_STEEL := Color("c9d3de")
+const ARMOR_CRACK := Color("ffb347")
 
 var me := 1
 var arena := Vector2.ZERO
@@ -135,16 +137,24 @@ func _draw() -> void:
 			"killed":
 				draw_arc(e["at"], 14.0 + 26.0 * t, 0, TAU, 24, Color(UI.ENEMY, 1.0 - t), 3.0)
 
-	var r_enemy: float = Tuning.ENEMIES["grunt"]["radius"]
 	for g in _lerped("enemies"):
 		var pos: Vector2 = g["position"]
+		var kind: Dictionary = Tuning.ENEMIES.get(g["kind"], Tuning.ENEMIES["grunt"])
+		var r_enemy: float = kind["radius"]
 		var stunned: bool = g.get("stunned", false)
-		draw_circle(pos, r_enemy, UI.ENEMY.lerp(UI.MUTED, 0.55) if stunned else UI.ENEMY)
-		draw_arc(pos, r_enemy, 0, TAU, 24, UI.ENEMY.darkened(0.4), 2.0)
+		var body := UI.ENEMY if g["kind"] == "grunt" else UI.ENEMY.darkened(0.35)
+		draw_circle(pos, r_enemy, body.lerp(UI.MUTED, 0.55) if stunned else body)
+		draw_arc(pos, r_enemy, 0, TAU, 24, UI.ENEMY.darkened(0.5), 2.0)
+		match g.get("armor", "none"):
+			"intact":
+				_armor_plating(pos, r_enemy)
+			"broken":
+				_armor_broken(pos, r_enemy, g.get("armor_back_in", 0.0) / kind["armor"]["break"])
 		if stunned:
-			_stun_mark(pos, r_enemy)
+			_stun_mark(pos, r_enemy + (6.0 if g.get("armor", "none") != "none" else 0.0))
 		if g["health"] < g["max_health"]:
-			_bar(pos + Vector2(-16, -r_enemy - 10), 32.0, g["health"] / g["max_health"], UI.ENEMY)
+			var w := r_enemy * 2.3
+			_bar(pos + Vector2(-w / 2.0, -r_enemy - 12), w, g["health"] / g["max_health"], UI.ENEMY)
 
 	var r_player := Tuning.PLAYER_RADIUS
 	for p in _lerped("players"):
@@ -233,6 +243,25 @@ func _buff_mark(pos: Vector2, radius: float) -> void:
 	var top := pos + Vector2(0, -radius - 14.0)
 	draw_line(top + Vector2(-5, 0), top + Vector2(5, 0), c, 3.0)
 	draw_line(top + Vector2(0, -5), top + Vector2(0, 5), c, 3.0)
+
+
+## Intact armor: a thick steel ring with rivets, plainly a shell to crack.
+func _armor_plating(pos: Vector2, radius: float) -> void:
+	draw_arc(pos, radius + 2.0, 0, TAU, 32, ARMOR_STEEL, 6.0)
+	for i in 6:
+		draw_circle(pos + Vector2.from_angle(TAU * i / 6.0) * (radius + 2.0), 2.0, ARMOR_STEEL.darkened(0.5))
+
+
+## Broken armor: the ring shattered into loose orange-edged shards, with a thin
+## arc filling back in as the armor returns (left: 1 just broken, 0 back).
+func _armor_broken(pos: Vector2, radius: float, left: float) -> void:
+	for i in 6:
+		var a := TAU * i / 6.0 + 0.25
+		var out := Vector2.from_angle(a + TAU / 24.0) * 4.0  # shards knocked outward
+		draw_arc(pos + out, radius + 3.0, a, a + TAU / 12.0, 4, Color(ARMOR_CRACK, 0.9), 4.0)
+	var back := clampf(1.0 - left, 0.0, 1.0)
+	if back > 0.0:
+		draw_arc(pos, radius + 9.0, -PI / 2, -PI / 2 + TAU * back, 32, Color(ARMOR_STEEL, 0.6), 2.0)
 
 
 ## Stunned: a Support-blue ring with three dots circling it.
