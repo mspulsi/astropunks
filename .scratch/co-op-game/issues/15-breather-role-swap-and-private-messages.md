@@ -1,14 +1,14 @@
-# 15: Role swap and private messages at Breathers
+# 15: Role swap and private messages at Beacons
 
-**What to build:** Breathers become the planning moments the spec describes. Each player sees their own private message (different players see different messages, so there is something to share out loud), and any player can swap their Role during a Breather. The new Role takes effect when the next Fight starts.
+**What to build:** Beacons become the planning moments the spec describes. When the Party uses a Beacon, each player sees their own private message (different players see different messages, so there is something to share out loud), and any player at a Beacon can swap their Role during a Breather. The new Role takes effect at once.
 
-**Blocked by:** 11 (Role choice and the Support/Tank stun shot)
+**Blocked by:** 26 (Beacons and Checkpoints)
 
 **Status:** ready-for-agent
 
-- [ ] A Level definition holds a pool of private messages per Breather, and the Host hands each player a different one where the pool allows
+- [ ] A map holds a pool of private messages per Beacon, and the Host hands each player a different one where the pool allows
 - [ ] A client only ever receives its own private message, not the others'
-- [ ] During a Breather each player can open a Role picker; the choice is sent to the Host and applied when the next Fight starts, keeping health as a fraction of the new max
-- [ ] Every player can see the Party's current Roles during the Breather
-- [ ] A Role swap outside a Breather is ignored by the Host
-- [ ] Seam 1 tests cover swap timing, the health carry-over and refusal outside a Breather
+- [ ] A player standing at a Beacon during a Breather can open a Role picker; the choice is sent to the Host and applied at once, keeping health as a fraction of the new max
+- [ ] Every player can see the Party's current Roles at the Beacon
+- [ ] A Role swap away from a Beacon, or while enemies are awake, is ignored by the Host
+- [ ] Seam 1 tests cover the swap at a Beacon, the health carry-over, and refusal away from a Beacon or during a Fight

@@ -8,7 +8,7 @@ Mobile games rarely create real in-person social play. Most co-op games are play
 
 ## Solution
 
-An iPhone-first, in-person-only co-op action game for a Party of 2-10 players who are physically together. Each player sees a 2D top-down view centered on their own character and plays with a left stick for movement, a right stick for aim and attack, and one auto-aimed ability button. A Level lasts 10-20 minutes and alternates intense Fights with calmer Breathers, during which the Party plans and each player sees a private message. Players pick complementary Roles (Damager, Support/Tank, Healer/Enhancer) and win through teamwork: armor-break then blast, positioning in healing zones, cooldown coordination, revives and split objectives. One phone is the authoritative Host on the local network, so a Level never needs the internet. A hosted Supabase backend stores each player's Profile, Loadouts, owned Cosmetics and Level Results, with full create, read, update and delete.
+An iPhone-first, in-person-only co-op action game for a Party of 2-10 players who are physically together. Each player sees a 2D top-down view centered on their own character and plays with a left stick for movement, a right stick for aim and attack, and one auto-aimed ability button. A Level lasts 10-20 minutes and is a hand-built map the Party explores freely (ADR 0006). Its Areas, indoors and out, are joined by branching routes and bounded by Barriers such as cliffs, water and dense plants. Enemies wait in their Areas and wake when they see a player, so Fights come from where the Party goes. In the calm Breathers between them the Party plans, and at Beacons on the map it saves a Checkpoint, swaps Roles and each player sees a private message. The Level ends in a boss Area. Players pick complementary Roles (Damager, Support/Tank, Healer/Enhancer) and win through teamwork: armor-break then blast, positioning in healing zones, cooldown coordination, revives and split objectives. One phone is the authoritative Host on the local network, so a Level never needs the internet. A hosted Supabase backend stores each player's Profile, Loadouts, owned Cosmetics and Level Results, with full create, read, update and delete.
 
 ## User Stories
 
@@ -67,24 +67,24 @@ An iPhone-first, in-person-only co-op action game for a Party of 2-10 players wh
 44. As a Healer/Enhancer, I want to be fragile, so that protecting me is part of the teamwork.
 45. As a player, I want no collision between players, so that nobody gets stuck or blocked by a friend.
 46. As a player, I want no friendly fire, so that teamwork never punishes mistakes.
-47. As a player, I want a limited view of the map, so that I have to call out and coordinate what I see.
+47. As a player, I want a limited view of the map, with true line of sight, so that I have to call out and coordinate what I see.
 48. As a player, I want ability cooldowns that matter across the Party, so that we plan who uses what and when.
 
 ### Gameplay: Fights, Breathers and Failure
 49. As a Party, I want Levels of 10-20 minutes, so that we have a natural stopping point.
-50. As a Party, I want Fights that alternate with Breathers, so that the pacing has intense and calm moments.
+50. As a Party, I want calm Breathers after Fights (for example after clearing an Area), so that the pacing has intense and calm moments.
 51. As a player, I want a boss Fight that demands the full Party's coordination, so that Levels feel climactic.
 52. As a Party, I want armored enemies that must be armor-broken before a blast works, so that Roles depend on each other.
-53. As a player, I want to see a private message during each Breather, so that I have something to share and discuss with the Party.
+53. As a player, I want to see a private message at each Beacon, so that I have something to share and discuss with the Party.
 54. As a Party, I want to plan during a Breather, so that talking in person is part of the game.
-55. As a player, I want to swap my Role at a Breather, so that I can adapt to what the Party needs.
+55. As a player, I want to swap my Role at a Beacon, so that I can adapt to what the Party needs.
 56. As a player, I want to become Downed instead of dying outright, so that a teammate can save me.
 57. As a teammate, I want to revive a Downed player, so that the Party stays whole.
 58. As a 2-player Party survivor, I want to choose between reviving my partner or finishing the phase, so that I can pick the better risk.
 59. As a Downed player in a 2-player Party, I want to auto-revive when the phase ends, so that I am not stuck waiting.
 60. As a Party whose members are all Downed, I want the Level to fail, so that stakes are real.
-61. As a Party on a long Level, I want to restart from the last Checkpoint Breather, so that we do not repeat everything.
-62. As a Party on a short Level, I want to restart from the beginning, so that failure stays simple.
+61. As a Party, I want a failed Level to restart from the last Beacon we used as a Checkpoint, so that we do not repeat everything.
+62. As a Party that has not reached a Beacon yet, I want to restart from the beginning, so that failure stays simple.
 
 ### Disconnection and Resilience
 63. As a Party member, I want a popup if someone leaves proximity mid-Level, so that we can decide what to do.
@@ -93,26 +93,38 @@ An iPhone-first, in-person-only co-op action game for a Party of 2-10 players wh
 66. As a Party after a Host loss, I want any phone able to become the new Host, so that the dead phone does not end the night.
 67. As a Party, I want Checkpoint state mirrored to every phone, so that recovery does not depend on the lost Host.
 
+### Gameplay: Exploring the map
+68. As a Party, I want to move through a map of Areas instead of fighting waves in one arena, so that a Level feels like a journey.
+69. As a Party, I want branching routes, so that we have to decide together where to go.
+70. As a player, I want to roam freely, even away from the group, so that the Party can split up when the map rewards it.
+71. As a player, I want enemies to wake only when they see one of us or are hit, so that scouting and sneaking matter.
+72. As a player, I want to see and shoot across water and chasms but not cross them, so that terrain changes how we fight.
+73. As a player, I want to hide from enemies in dense plants while still seeing out, so that I can scout and ambush.
+74. As a player, I want cliffs and structures to block movement, shots and sight, so that I can take cover and get flanked.
+75. As a Party, I want Beacons on the map where we save a Checkpoint and swap Roles, so that we choose when to regroup.
+76. As a Party, I want the Level to end in a boss Area, so that the journey has a climax.
+
 ## Implementation Decisions
 
 - **App shape:** one Godot 4 project exported to iOS, with every screen built in Godot, including splash, sign-in, home, Profile and Loadouts, Lobby and Role select. Swift is used only in small plugins for BLE token exchange and iOS permission prompts (ADR 0003). The course allows any mobile stack.
 - **Game runtime:** one phone is the authoritative Host and runs the game simulation; other phones send input and render state snapshots over ENet on the local network. Apple Multipeer is rejected because of its 8-peer cap versus 10 players.
-- **Game simulation module:** a headless-capable module owns Level state, Roles, enemies, armor, Downed and revive rules, Fights and Breathers, Checkpoints, and Party-size scaling. Its interface takes player input messages and produces state snapshots. It has no dependency on rendering or the network.
+- **Game simulation module:** a headless-capable module owns Level state, the map (Areas, Barriers, Beacons), collision, line of sight, enemy waking and path-finding, Roles, enemies, armor, Downed and revive rules, Checkpoints, and Party-size scaling. Its interface takes player input messages and produces state snapshots. It has no dependency on rendering or the network.
 - **Lobby and proximity module:** the Host creates a Lobby with a Join Code. Nearby phones appear via BLE discovery and can also join by typing the Join Code. The Host verifies a BLE token either way. Proximity is a convenience guard, not security (ADR 0002). UWB is deferred.
 - **Permissions:** Bluetooth and Local Network permissions are requested in context when the player first taps Host or Join, behind a Godot pre-prompt screen, with a Settings link on denial.
-- **Failure and resilience:** the Level fails on Host loss or when every player is Downed, and restarts from the last Checkpoint Breather, or from the beginning on short Levels. Checkpoint state is mirrored to every client and any phone can become Host for the restart; there is no live host migration (ADR 0001). When a player leaves proximity mid-Level, the remaining players choose pause-and-wait or continue-without-them.
+- **Levels (ADR 0006):** hand-built maps of Areas joined by branching routes and bounded by three kinds of Barrier: Solid (blocks movement, shots and sight), Gap (blocks movement only) and Cover (hides players from enemies; players see out). Enemy groups are placed in Areas, scaled by Party size, and wake on sight or when hit. Nothing forces the Party to stay together. Each player sees with true line of sight; hiding enemies is done on the client and is not anti-cheat. The practice Level stays a single arena with waves.
+- **Failure and resilience:** the Level fails on Host loss or when every player is Downed, and restarts from the last Beacon used as a Checkpoint, or from the beginning if there is none. Checkpoint state is mirrored to every client and any phone can become Host for the restart; there is no live host migration (ADR 0001). When a player leaves proximity mid-Level, the remaining players choose pause-and-wait or continue-without-them.
 - **Backend:** hosted Supabase with Postgres, Auth (email and password) and auto-generated REST, called over HTTP from Godot (ADR 0004). Sign in with Apple is deferred.
 - **Data model (persistent):** Profile; Loadout (belongs to a Profile, holds a Role and equipped Cosmetics); Cosmetic (read-only catalog); Owned Cosmetic (join between Profile and Cosmetic); Level Result (belongs to a Profile). Runtime-only state (Party, Lobby, Level, Role assignments) is not persisted and is documented as a separate sketch.
 - **CRUD:** full create, read, update and delete on Profile, Loadout and Level Result. Cosmetics are read-only, with ownership rows created on unlock.
 - **Offline behavior:** a Level never needs the internet. Level Results queue on the device and upload when online; the UI shows unsynced state (ADR 0005).
 - **Hosting deliverable:** a README with the deploy URL, local run instructions, and placeholder environment variables and secrets for graders.
-- **Milestones:** M0 is 2 phones, Damager only, synced movement and shooting, a grunt enemy and a hardcoded connection, to prove networking and control feel. M1 is the MVP: proximity Lobby, 3 Roles, one Level with grunts, an armored enemy, revive and a boss. The course deliverable is the Supabase-backed Profile, Loadout and Level Result CRUD with a hosted URL. Role numbers and revive and bleed-out timing are tuned in M0 playtesting.
+- **Milestones:** M0 is 2 phones, Damager only, synced movement and shooting, a grunt enemy and a hardcoded connection, to prove networking and control feel. M1 is the MVP: proximity Lobby, 3 Roles, one hand-built map Level with grunts, an armored enemy, revive, Beacons and a boss Area. The course deliverable is the Supabase-backed Profile, Loadout and Level Result CRUD with a hosted URL. Role numbers and revive and bleed-out timing are tuned in M0 playtesting.
 - **Early risk check:** a throwaway BLE-token exchange spike between two iPhones, done before building the Lobby.
 
 ## Testing Decisions
 
 - **What makes a good test:** it exercises external behavior only, meaning inputs and observable state or data, never implementation details such as internal node structure or private functions.
-- **Seam 1, headless game simulation:** tests send player input messages to the Host's simulation and assert on resulting snapshots, with no network and no rendering. They cover armor-break then blast, Downed and revive including the 2-player survivor choice and auto-revive, Checkpoint restarts, all-Downed failure, Party-size scaling, and Role swaps at Breathers.
+- **Seam 1, headless game simulation:** tests send player input messages to the Host's simulation and assert on resulting snapshots, with no network and no rendering. They cover armor-break then blast, Downed and revive including the 2-player survivor choice and auto-revive, Barrier collision and line of sight, enemies waking and finding a path, Checkpoint restarts at Beacons, all-Downed failure, Party-size scaling, and Role swaps at Beacons.
 - **Seam 2, data layer:** tests call the data module for Profile, Loadout and Level Result create, read, update and delete against a local or throwaway Supabase project, plus the offline Level Result queue (queue offline, sync on reconnect). The UI is not involved.
 - **Manual two-iPhone checklist, not automated:** BLE token exchange, discovery and Join Code fallback, permission flows including denial, Host loss, and leaving proximity mid-Level.
 - **Prior art:** none yet, since this is a new codebase. The first tests set the pattern.
@@ -120,7 +132,8 @@ An iPhone-first, in-person-only co-op action game for a Party of 2-10 players wh
 ## Out of Scope
 
 - Accessibility features and monetization (deferred).
-- The game's name and theme (working title only).
+- The game's name (working title only). The theme direction is futuristic space with mixed indoor and outdoor Areas.
+- Generated maps; maps are hand-built for now (ADR 0006).
 - Live host migration (ADR 0001).
 - UWB distance checks (ADR 0002).
 - Sign in with Apple, social login, and cosmetic earning rules.
@@ -131,5 +144,6 @@ An iPhone-first, in-person-only co-op action game for a Party of 2-10 players wh
 
 ## Further Notes
 
-- Glossary terms (Party, Lobby, Level, Fight, Breather, Checkpoint, Role, Host, Downed, Proximity, Cosmetic, Profile, Loadout, Level Result, Join Code) are defined in `GLOSSARY.md`; ADRs 0001-0005 record the major decisions.
+- Glossary terms (Party, Lobby, Level, Area, Barrier, Fight, Breather, Beacon, Checkpoint, Role, Host, Downed, Proximity, Cosmetic, Profile, Loadout, Level Result, Join Code) are defined in `GLOSSARY.md`; ADRs 0001-0006 record the major decisions.
+- **Vision beyond Milestone 1 (2026-11-26):** Levels with objectives beyond "beat every enemy, beat the boss" that the Party has to discover (where to go, things to activate, split objectives that need players in two places at once); consumables bought at Beacons; larger branching maps. Milestone 1 starts simpler.
 - HW 8 deliverables built from this spec: storyboard of the full flow (launch, sign-in, home, Loadouts, Lobby, a Level with a Fight and a Breather, end screen), a persistent-data ERD with a runtime-state sketch, and a Godot navigation shell with stubbed screens.

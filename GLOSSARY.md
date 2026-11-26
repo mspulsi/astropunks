@@ -17,23 +17,35 @@ A short code the Host shows so players can join a Lobby when auto-discovery fail
 _Avoid_: Room code, PIN
 
 **Level**:
-One 10-20 minute play-through that alternates Fights and Breathers.
+One 10-20 minute play-through of a hand-built map: the Party explores its Areas freely, Fights whatever wakes, and ends by beating the boss.
 _Avoid_: Match, round, run
 
+**Area**:
+One space of a Level's map, indoors or out (a hangar, a crater, a jungle clearing), bounded by Barriers and joined to other Areas. Routes between Areas branch, so the Party chooses where to go.
+_Avoid_: Room (an Area is often outdoors), sector, zone (a heal zone is something else)
+
+**Barrier**:
+Terrain that bounds or breaks up an Area. Three kinds: **Solid** (cliffs, rock, structures) blocks movement, shots and sight; **Gap** (water, chasms) blocks movement only, so you can see and shoot across; **Cover** (dense plants) hides whoever is inside it from enemies while players' own view stays clear (possibly shortened), and can be walked and shot through.
+_Avoid_: Wall (only one kind of Solid)
+
 **Fight**:
-An intense Level phase of enemies or a boss.
+Any stretch of a Level when enemies are awake and hunting the Party. Enemies wait in their Area until one sees a player or is hit, then wake their group.
 _Avoid_: Combat phase, wave
 
 **Breather**:
-A calm Level phase between Fights where the Party plans, Roles can be swapped, and each player sees a private message. Doubles as a Checkpoint.
+Any calm stretch of a Level with no awake enemies, such as after clearing an Area. The Party talks and plans; Role swaps and Checkpoints happen at a Beacon.
 _Avoid_: Rest, intermission
 
+**Beacon**:
+A structure placed on the map where the Party can save a Checkpoint and swap Roles (and later perhaps buy consumables).
+_Avoid_: Save point, shrine, base
+
 **Checkpoint**:
-The Breather a failed Level restarts from. Short Levels have none and restart from the beginning.
+The state a failed Level restarts from, saved at the last Beacon the Party used. Before any Beacon, the Level restarts from the beginning.
 _Avoid_: Save point
 
 **Role**:
-A player's character type: Damager, Support/Tank, or Healer/Enhancer. Duplicates are allowed; chosen in the Lobby and swappable at Breathers.
+A player's character type: Damager, Support/Tank, or Healer/Enhancer. Duplicates are allowed; chosen in the Lobby and swappable at a Beacon.
 _Avoid_: Class, character
 
 **Host**:

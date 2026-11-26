@@ -20,7 +20,7 @@ The game is an in-person co-op iPhone game in Godot 4.7 (`game/`). Spec and tick
 
 - **A ticket is done only after the user confirms it works on their iPhone.** Build it, install it on the phone, and wait for their go-ahead. Then set `**Status:** done`, tick every checkbox, and append a `## Comments` section saying what was built and decided (including tuning changes from playtesting). Then commit it to `main` as "Ticket NN: <title>".
 - Commit only when the user asks. End commit messages with the `Co-Authored-By` line given in the session.
-- Gameplay comes first: Milestone 1 (tickets 12–23) ahead of the course extras. Feel is tuned by playtesting on the phone; the values live in `game/sim/tuning.gd`, with comments recording why they changed.
+- Gameplay comes first: Milestone 1 (tickets 12–27) ahead of the course extras. Feel is tuned by playtesting on the phone; the values live in `game/sim/tuning.gd`, with comments recording why they changed.
 - Simulation behavior gets headless tests that drive inputs and read snapshots (test seam 1). Tests check behavior, not tuning constants.
 
 ### Commands (run from the repo root)
@@ -47,7 +47,8 @@ The game is an in-person co-op iPhone game in Godot 4.7 (`game/`). Spec and tick
 ### Where things stand (2026-11-24)
 
 - **Done:** tickets 01–03, 06–08 and 10–13. Two players play over ENet, all three Roles have their abilities (the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone), and armored enemies need a stun to break their armor.
-- **Suggested next:** 14 (Downed and revive). Bleed-out is decided (see the ticket).
+- **Levels are explored maps, not waves (ADR 0006, decided 2026-11-26):** hand-built maps of Areas with branching routes, three Barrier kinds, enemies that wake on sight, true line of sight, and Beacons for Checkpoints and Role swaps. Tickets 15–18 were reworked and 24–27 added. The order is 16 → 24 → 25 / 26 → 18 → 27.
+- **Suggested next:** 14 (Downed and revive; bleed-out is decided, see the ticket), then 16 (the map foundation).
 - **Waiting on the user:**
   - 14: does the 2-player auto-revive at the end of a Fight (spec story 59) stay?
   - 09 (the BLE spike) needs a second iPhone.
