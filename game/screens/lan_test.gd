@@ -4,11 +4,12 @@ extends Screen
 ## yet. Each player picks a Role here, and the Party is whoever is connected
 ## when the Host taps Start. The real Lobby replaces this in Milestone 1.
 ##
-## args: auto ("host" | "join"), address, role, autostart (Host starts as soon as
-## someone joins), demo (bots play). Used by the -- --host / --join= flags.
+## args: auto ("host" | "join"), address, role, level (Tuning.LEVELS key the
+## Host plays), autostart (Host starts as soon as someone joins), demo (bots
+## play). Used by the -- --host / --join= flags.
 
 const CFG := "user://lan.cfg"
-const LEVEL := "practice"
+const Tuning := preload("res://sim/tuning.gd")
 
 var _address: LineEdit
 var _host_btn: Button
@@ -17,6 +18,7 @@ var _status: Label
 var _players: VBoxContainer
 var _start: Button
 var _role := "damager"
+var _level := "practice"
 var _leaving_for_level := false
 
 
@@ -43,6 +45,9 @@ func build() -> void:
 	row.add_child(_join_btn)
 	root.add_child(label("Your Role", true, 14))
 	root.add_child(role_picker(_on_role_picked, args.get("role", "")))
+	_level = args.get("level", "practice")
+	root.add_child(label("Level (the Host's choice is played)", true, 14))
+	root.add_child(level_picker(func(level: String): _level = level, _level))
 	_status = label("", true, 15)
 	root.add_child(_status)
 	_players = scroll_list(root)  # scrolls on its own, so Start always stays on screen
@@ -163,12 +168,13 @@ func _start_level() -> void:
 	var ids: Array[int] = [NetSession.HOST_ID]
 	ids.append_array(Net.peers())
 	var party := []
+	var origin: Vector2 = Simulation.map_of(Tuning.LEVELS[_level]).get("start", Vector2.ZERO)
 	for i in ids.size():
-		# Start spread out on a small circle so nobody overlaps.
-		var at := Vector2.ZERO if ids.size() == 1 else Vector2.from_angle(TAU * i / ids.size()) * 70.0
+		# Start spread out on a small circle around the start spot so nobody overlaps.
+		var at := origin + (Vector2.ZERO if ids.size() == 1 else Vector2.from_angle(TAU * i / ids.size()) * 70.0)
 		var role := _role if ids[i] == NetSession.HOST_ID else Net.role_of(ids[i])
 		party.append({"id": ids[i], "role": role, "position": at})
-	Net.start_level(party, LEVEL)
+	Net.start_level(party, _level)
 	_go_to_level("host", NetSession.HOST_ID, party)
 
 
@@ -176,7 +182,7 @@ func _on_started(me: int, party: Array, level: String) -> void:
 	_go_to_level("client", me, party, level)
 
 
-func _go_to_level(mode: String, me: int, party: Array, level := LEVEL) -> void:
+func _go_to_level(mode: String, me: int, party: Array, level := _level) -> void:
 	_leaving_for_level = true
 	navigate.emit("level", {
 		"net": mode, "me": me, "party": party, "level": level,

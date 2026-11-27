@@ -19,7 +19,8 @@ extends RefCounted
 ##
 ## Snapshot (plain Variants, safe to send over the network):
 ##   tick: int
-##   players: [{id, role, position, facing, health, max_health, downed, ability_cooldown,
+##   players: [{id, role, position, facing, area (name of the map Area, or ""),
+##              health, max_health, downed, ability_cooldown,
 ##              buffed (standing in a heal zone), bleed_left (seconds, 0 unless
 ##              Downed), revive_progress (0..1), out (bled out: Downed for good)}]
 ##   enemies: [{id, kind, position, health, max_health, stunned,
@@ -39,7 +40,13 @@ extends RefCounted
 ##            {type: "wave", wave}
 ##
 ## Level definition (optional, see Tuning.LEVELS): waves, grunts_per_extra_player,
-## breather, spawn_distance, arena. Without one, nothing spawns on its own.
+## breather, spawn_distance, arena, map. Without one, nothing spawns on its own.
+## A map (a path to a map file, or the map Dictionary itself; format in
+## res://data/maps/outpost.gd) is made of shaped Areas: the ground anyone can
+## stand on is all of them joined together, and its edge works like a Solid
+## Barrier. Inside, Solid and Gap Barriers block movement, Solid also blocks
+## shots and abilities, Cover blocks neither. Players then start at the map's
+## start spot, and waves come from its spawn points.
 ## A Downed player is revived by a standing teammate staying close for
 ## Tuning.REVIVE.time, or is out for good once the bleed-out time runs out. In
 ## a 2-player Party a Downed (not out) player also gets up when a Fight ends.
@@ -65,6 +72,13 @@ var _phase := "fight"
 var _breather_left := 0.0
 var _outcome := ""
 var _rng := RandomNumberGenerator.new()
+var _map := {}
+var _ground: Array[PackedVector2Array] = []  # outlines of the joined Areas: stay inside
+var _blockers: Array[PackedVector2Array] = []  # Solid, Gap and holes in the ground: stay outside
+var _blocker_boxes: Array[Rect2] = []
+var _solids: Array[PackedVector2Array] = []  # no shooting or blasting through: Solid and every ground edge
+var _solid_boxes: Array[Rect2] = []
+var _areas: Array[Dictionary] = []  # {name, polygon}
 
 
 ## party: one entry per player, {id: int, role: String, position: Vector2 (optional),
@@ -72,16 +86,30 @@ var _rng := RandomNumberGenerator.new()
 ## Roles are the keys of Tuning.ROLES. level: a Level definition (see above).
 func _init(party: Array, level := {}) -> void:
 	assert(party.size() >= 1 and party.size() <= Tuning.MAX_PARTY, "Party must have 1-%d players" % Tuning.MAX_PARTY)
-	for entry: Dictionary in party:
+	_load_map(map_of(level))
+	var start: Vector2 = _map.get("start", Vector2.ZERO)
+	for i in party.size():
+		var entry: Dictionary = party[i]
 		var role: String = entry.get("role", "damager")
 		assert(Tuning.ROLES.has(role), "Unknown role: %s" % role)
-		var p := PlayerState.new(entry["id"], role, entry.get("position", Vector2.ZERO))
+		# Without a given position, the Party stands side by side at the start spot.
+		var at: Vector2 = entry.get("position", start + Vector2((i - (party.size() - 1) / 2.0) * 36.0, 0) if not _map.is_empty() else Vector2.ZERO)
+		var p := PlayerState.new(entry["id"], role, at)
 		p.health = clampf(entry.get("health", p.max_health), 0.0, p.max_health)
 		if p.is_downed():
 			_down(p)
 		_players.append(p)
 	_level = level
 	_rng.seed = level.get("seed", 1)
+
+
+## The map a Level definition uses ({} for none): its "map" is a path to a
+## map file (whose MAP constant is the map) or the map Dictionary itself.
+static func map_of(level: Dictionary) -> Dictionary:
+	var m: Variant = level.get("map", {})
+	if m is String:
+		return load(m).MAP
+	return m
 
 
 ## Adds an enemy (a Host-side command, used by Level scripting and tests).
@@ -136,7 +164,7 @@ func snapshot() -> Dictionary:
 	var players := []
 	for p in _players:
 		players.append({
-			"id": p.id, "role": p.role, "position": p.position, "facing": p.facing,
+			"id": p.id, "role": p.role, "position": p.position, "facing": p.facing, "area": _area_at(p.position),
 			"health": p.health, "max_health": p.max_health, "downed": p.is_downed(),
 			"ability_cooldown": p.cooldown, "buffed": p.buffed, "bleed_left": p.bleed_left,
 			"revive_progress": p.revive_progress / Tuning.REVIVE["time"], "out": p.out,
@@ -165,7 +193,7 @@ func _update_player(p: PlayerState) -> void:
 	p.ability_pressed = false
 	if p.is_downed():
 		return
-	p.position = _clamp_to_arena(p.position + p.move * p.speed * DT, Tuning.PLAYER_RADIUS)
+	p.position = _move_body(p.position + p.move * p.speed * DT, Tuning.PLAYER_RADIUS)
 	if p.aim.length() > Tuning.AIM_DEADZONE:
 		p.facing = p.aim.normalized()
 	elif p.move.length() > Tuning.AIM_DEADZONE:
@@ -184,12 +212,13 @@ func _update_player(p: PlayerState) -> void:
 
 ## Basic attack: a hitscan shot along the facing that hits the first enemy
 ## within range whose body comes within half the shot's width of the line. Passes through players (no friendly fire).
+## A Solid Barrier stops it.
 func _shoot(p: PlayerState) -> void:
 	var a: Dictionary = p.attack
 	var half_width: float = a.get("width", 0.0) / 2.0
 	p.attack_cooldown = a["interval"]
 	var hit: EnemyState = null
-	var hit_along: float = a["range"]
+	var hit_along: float = minf(a["range"], _solid_distance(p.position, p.position + p.facing * a["range"]))
 	for e in _enemies:
 		var along := (e.position - p.position).dot(p.facing)
 		if along < 0.0 or along > hit_along + e.radius:
@@ -205,8 +234,9 @@ func _shoot(p: PlayerState) -> void:
 	})
 
 
-## Damager ability: auto-aimed at the nearest enemy in range, damages every
-## enemy within the radius. Enemies only, so there is no friendly fire.
+## Damager ability: auto-aimed at the nearest enemy in range and in sight,
+## damages every enemy within the radius that is not behind a Solid Barrier
+## from the blast. Enemies only, so there is no friendly fire.
 ## With nothing in range it does not fire and the cooldown is not spent.
 func _blast(p: PlayerState) -> void:
 	var a: Dictionary = Tuning.ABILITIES["blast"]
@@ -216,14 +246,14 @@ func _blast(p: PlayerState) -> void:
 	p.cooldown = a["cooldown"]
 	var center := target.position
 	for e in _enemies:
-		if e.position.distance_to(center) <= a["radius"] + e.radius:
+		if e.position.distance_to(center) <= a["radius"] + e.radius and _clear_line(center, e.position):
 			e.hurt(_damage(p, a["damage"]))
 	_events.append({"type": "blast", "player": p.id, "position": center, "radius": a["radius"]})
 
 
 ## Support/Tank ability: auto-aimed at the nearest enemy in range, a short
 ## wide spread (a cone) that damages and stuns every enemy inside it, and
-## breaks the armor of every armored enemy it hits.
+## breaks the armor of every armored enemy it hits. Solid Barriers shelter enemies behind them.
 ## With nothing in range it does not fire and the cooldown is not spent.
 func _stun_shot(p: PlayerState) -> void:
 	var a: Dictionary = Tuning.ABILITIES["stun_shot"]
@@ -243,7 +273,8 @@ func _stun_shot(p: PlayerState) -> void:
 			continue
 		# Inside the cone, counting the enemy's body; touching enemies always count.
 		var slack := asin(minf(e.radius / dist, 1.0)) if dist > 0.0 else PI
-		if dist <= e.radius + Tuning.PLAYER_RADIUS or absf(dir.angle_to(to)) <= half + slack:
+		var in_cone := dist <= e.radius + Tuning.PLAYER_RADIUS or absf(dir.angle_to(to)) <= half + slack
+		if in_cone and _clear_line(p.position, e.position):
 			e.break_armor()  # first, so the stun shot itself lands in full
 			e.hurt(_damage(p, a["damage"]))
 			e.stun_left = maxf(e.stun_left, a["stun"])
@@ -349,7 +380,7 @@ func _update_enemy(e: EnemyState) -> void:
 	var to_target := target.position - e.position
 	var gap := to_target.length() - reach
 	if gap > 0.0:
-		e.position = _clamp_to_arena(e.position + to_target.normalized() * minf(e.speed * DT, gap), e.radius)
+		e.position = _move_body(e.position + to_target.normalized() * minf(e.speed * DT, gap), e.radius)
 	if e.position.distance_to(target.position) <= reach + 0.01 and e.attack_cooldown == 0.0:
 		e.attack_cooldown = e.attack_interval
 		target.health = maxf(target.health - e.contact_damage, 0.0)
@@ -408,11 +439,14 @@ func _start_next_wave() -> void:
 	for p in _players:
 		center += p.position
 	center /= _players.size()
-	var distance: float = _level.get("spawn_distance", 500.0)
+	# On a map the wave gathers at a spawn point; otherwise it rings the Party.
+	var spawn_point: Variant = _pick_spawn_point(center)
+	var distance: float = _level.get("spawn_distance", 500.0) if spawn_point == null else 70.0
+	var origin: Vector2 = center if spawn_point == null else spawn_point
 	var start := _rng.randf() * TAU
 	for i in count:
 		var angle := start + TAU * i / count + _rng.randf_range(-0.2, 0.2)
-		spawn_enemy(kinds[i], _clamp_to_arena(center + Vector2.from_angle(angle) * distance, Tuning.ENEMIES[kinds[i]]["radius"]))
+		spawn_enemy(kinds[i], _move_body(origin + Vector2.from_angle(angle) * distance, Tuning.ENEMIES[kinds[i]]["radius"]))
 	_events.append({"type": "wave", "wave": _wave})
 
 
@@ -422,11 +456,187 @@ func _finish(outcome: String) -> void:
 	_breather_left = 0.0
 
 
+## The nearest of the map's spawn points at least min_spawn_distance from
+## the Party (or the farthest, if none is that far); null without a map.
+func _pick_spawn_point(party_center: Vector2) -> Variant:
+	var points: Array = _map.get("spawns", [])
+	if points.is_empty():
+		return null
+	var min_dist: float = _level.get("min_spawn_distance", 0.0)
+	var best: Variant = null
+	var farthest: Vector2 = points[0]
+	for q: Vector2 in points:
+		var d := q.distance_to(party_center)
+		if d > farthest.distance_to(party_center):
+			farthest = q
+		if d >= min_dist and (best == null or d < (best as Vector2).distance_to(party_center)):
+			best = q
+	return best if best != null else farthest
+
+
 func _clamp_to_arena(pos: Vector2, radius: float) -> Vector2:
-	if not _level.has("arena"):
+	var size: Vector2 = _map.get("size", _level.get("arena", Vector2.ZERO))
+	if size == Vector2.ZERO:
 		return pos
-	var half: Vector2 = _level["arena"] / 2.0 - Vector2(radius, radius)
+	var half: Vector2 = size / 2.0 - Vector2(radius, radius)
 	return pos.clamp(-half, half)
+
+
+# --- map: Barriers and Areas ------------------------------------------------------
+
+func _load_map(map: Dictionary) -> void:
+	_map = map
+	var holes: Array[PackedVector2Array] = []
+	for area: Dictionary in map.get("areas", []):
+		var poly := PackedVector2Array(area["points"])
+		_areas.append({"name": area["name"], "polygon": poly})
+		var joined := join_ground(_ground, holes, poly)
+		_ground = joined[0]
+		holes = joined[1]
+	for poly in _ground:
+		_solids.append(poly)
+		_solid_boxes.append(_box_of(poly))
+	for poly in holes:
+		_blockers.append(poly)
+		_blocker_boxes.append(_box_of(poly))
+		_solids.append(poly)
+		_solid_boxes.append(_box_of(poly))
+	for b: Dictionary in map.get("barriers", []):
+		var poly := PackedVector2Array(b["points"])
+		var box := _box_of(poly)
+		match b["kind"]:
+			"solid":
+				_solids.append(poly)
+				_solid_boxes.append(box)
+				_blockers.append(poly)
+				_blocker_boxes.append(box)
+			"gap":
+				_blockers.append(poly)
+				_blocker_boxes.append(box)
+			"cover":
+				pass  # hides players from enemies from ticket 24; blocks nothing
+			_:
+				assert(false, "Unknown Barrier kind: %s" % b["kind"])
+
+
+## Adds one Area's shape to the ground: [outlines, holes]. Areas join where
+## they overlap (hand-built maps overlap them a little at each connection). A
+## ring of Areas leaves a hole, which is off the map like the outside.
+## Also used by the view to draw the same edge.
+static func join_ground(outlines: Array[PackedVector2Array], holes: Array[PackedVector2Array], poly: PackedVector2Array) -> Array:
+	var current := poly
+	var kept: Array[PackedVector2Array] = []
+	var new_holes: Array[PackedVector2Array] = []
+	for o in outlines:
+		if Geometry2D.intersect_polygons(o, current).is_empty():
+			kept.append(o)
+			continue
+		var pieces: Array = Geometry2D.merge_polygons(o, current)
+		# The outline is the piece the others lie inside; the rest are holes.
+		var outer: PackedVector2Array = pieces[0]
+		for piece: PackedVector2Array in pieces:
+			if _box_of(piece).get_area() > _box_of(outer).get_area():
+				outer = piece
+		for piece: PackedVector2Array in pieces:
+			if piece != outer:
+				new_holes.append(piece)
+		current = outer
+	kept.append(current)
+	# Old holes shrink where the new Area covers them.
+	for h in holes:
+		for piece: PackedVector2Array in Geometry2D.clip_polygons(h, poly):
+			new_holes.append(piece)
+	return [kept, new_holes]
+
+
+static func _box_of(poly: PackedVector2Array) -> Rect2:
+	var box := Rect2(poly[0], Vector2.ZERO)
+	for q in poly:
+		box = box.expand(q)
+	return box
+
+
+## Where a body of this radius ends up when it tries to stand at pos: on the
+## ground (inside the joined Areas), pushed out of every Solid and Gap Barrier.
+## Pushing straight off the nearest edge is what makes bodies slide along
+## edges and Barriers instead of sticking.
+func _move_body(pos: Vector2, radius: float) -> Vector2:
+	pos = _clamp_to_arena(pos, radius)
+	for pass_i in 3:
+		var moved := false
+		if not _ground.is_empty():
+			var on_ground := false
+			for poly in _ground:
+				if Geometry2D.is_point_in_polygon(pos, poly):
+					on_ground = true
+					var c := _closest_on_outline(poly, pos)
+					if pos.distance_to(c) < radius:
+						pos = c + (pos - c).normalized() * radius
+						moved = true
+			if not on_ground:
+				var nearest := Vector2.INF
+				for poly in _ground:
+					var c := _closest_on_outline(poly, pos)
+					if pos.distance_squared_to(c) < pos.distance_squared_to(nearest):
+						nearest = c
+				pos = nearest + (nearest - pos).normalized() * radius
+				moved = true
+		for i in _blockers.size():
+			if not _blocker_boxes[i].grow(radius).has_point(pos):
+				continue
+			var poly := _blockers[i]
+			var closest := _closest_on_outline(poly, pos)
+			var away := pos - closest
+			var inside := Geometry2D.is_point_in_polygon(pos, poly)
+			if inside:
+				pos = closest - (away.normalized() if away != Vector2.ZERO else Vector2.RIGHT) * radius
+				moved = true
+			elif away.length() < radius:
+				pos = closest + away.normalized() * radius
+				moved = true
+		pos = _clamp_to_arena(pos, radius)
+		if not moved:
+			break
+	return pos
+
+
+static func _closest_on_outline(poly: PackedVector2Array, pos: Vector2) -> Vector2:
+	var best := poly[0]
+	var best_d := INF
+	for i in poly.size():
+		var c := Geometry2D.get_closest_point_to_segment(pos, poly[i], poly[(i + 1) % poly.size()])
+		var d := pos.distance_squared_to(c)
+		if d < best_d:
+			best_d = d
+			best = c
+	return best
+
+
+## How far along from -> to the first Solid Barrier is (INF if none is in the way).
+func _solid_distance(from: Vector2, to: Vector2) -> float:
+	var best := INF
+	var seg := Rect2(from, Vector2.ZERO).expand(to)
+	for i in _solids.size():
+		if not _solid_boxes[i].intersects(seg, true):
+			continue
+		var poly := _solids[i]
+		for k in poly.size():
+			var hit: Variant = Geometry2D.segment_intersects_segment(from, to, poly[k], poly[(k + 1) % poly.size()])
+			if hit != null:
+				best = minf(best, from.distance_to(hit))
+	return best
+
+
+## True when no Solid Barrier stands between the two points.
+func _clear_line(a: Vector2, b: Vector2) -> bool:
+	return _solid_distance(a, b) == INF
+
+
+func _area_at(pos: Vector2) -> String:
+	for area in _areas:
+		if Geometry2D.is_point_in_polygon(pos, area["polygon"]):
+			return area["name"]
+	return ""
 
 
 # --- queries -----------------------------------------------------------------
@@ -446,10 +656,12 @@ func _nearest_living_player(from: Vector2) -> PlayerState:
 	return best
 
 
+## The nearest enemy within range that no Solid Barrier hides (for auto-aim).
 func _nearest_enemy(from: Vector2, max_range: float) -> EnemyState:
 	var best: EnemyState = null
 	for e in _enemies:
-		if from.distance_to(e.position) <= max_range and (best == null or from.distance_squared_to(e.position) < from.distance_squared_to(best.position)):
+		if from.distance_to(e.position) <= max_range and (best == null or from.distance_squared_to(e.position) < from.distance_squared_to(best.position)) \
+				and _clear_line(from, e.position):
 			best = e
 	return best
 

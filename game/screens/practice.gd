@@ -1,5 +1,5 @@
 extends Screen
-## Practice solo: pick a Role, then play the practice Level alone.
+## Practice solo: pick a Role and a Level (the arena or the Outpost map), then play alone.
 
 const ABOUT := {
 	"damager": "Fast shots and an auto-aimed BLAST that hits every enemy in an area.",
@@ -8,6 +8,7 @@ const ABOUT := {
 }
 
 var _role := "damager"
+var _level := "practice"
 var _about: Label
 
 
@@ -20,7 +21,9 @@ func build() -> void:
 		_role = role
 		_about.text = ABOUT[role]))
 	root.add_child(_about)
+	root.add_child(label("Level", true, 14))
+	root.add_child(level_picker(func(level: String): _level = level, _level))
 	root.add_child(spacer())
 	var start := button("Start", "Primary")
-	start.pressed.connect(func(): navigate.emit("level", {"role": _role}))
+	start.pressed.connect(func(): navigate.emit("level", {"role": _role, "level": _level}))
 	root.add_child(start)

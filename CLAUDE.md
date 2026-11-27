@@ -46,9 +46,9 @@ The game is an in-person co-op iPhone game in Godot 4.7 (`game/`). Spec and tick
 
 ### Where things stand (2026-11-26)
 
-- **Done:** tickets 01–03, 06–08 and 10–14. Two players play over ENet, all three Roles have their abilities (the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone), armored enemies need a stun to break their armor, and Downed players can be revived before they bleed out.
-- **Levels are explored maps, not waves (ADR 0006, decided 2026-11-26):** hand-built maps of Areas with branching routes, three Barrier kinds, enemies that wake on sight, true line of sight, and Beacons for Checkpoints and Role swaps. Tickets 15–18 were reworked and 24–27 added. The order is 16 → 24 → 25 / 26 → 18 → 27.
-- **Suggested next:** 16 (the map foundation for explored Levels).
+- **Done:** tickets 01–03, 06–08 and 10–14, and 16. Two players play over ENet, all three Roles have their abilities (the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone), armored enemies need a stun to break their armor, and Downed players can be revived before they bleed out. The Outpost map (`game/data/maps/outpost.gd`) is a progression of shaped Areas; enemies still come in waves.
+- **Levels are explored maps, not waves (ADR 0006, decided 2026-11-26):** hand-built maps of Areas with branching routes, three Barrier kinds, enemies that wake on sight, true line of sight, and Beacons for Checkpoints and Role swaps. Tickets 15–18 were reworked and 24–28 added. The order is 24 → 25 / 26 → 18 → 27; 28 (scenery beyond the map's edge) can come any time.
+- **Suggested next:** 24 (enemies wait in their Areas, wake on sight and find a path; Cover hides players).
 - **Waiting on the user:**
   - 09 (the BLE spike) needs a second iPhone.
 - **Course deliverables still open:** 04 (Level history with an offline queue) and 05 (README and grader hand-off).

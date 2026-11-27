@@ -68,7 +68,9 @@ func build() -> void:
 
 	_view = WorldView.new()
 	_view.me = _me
-	_view.arena = _def.get("arena", Vector2.ZERO)
+	_view.set_map(Simulation.map_of(_def))
+	if _view.arena == Vector2.ZERO:
+		_view.arena = _def.get("arena", Vector2.ZERO)
 	add_child(_view)
 
 	match _mode:
@@ -356,12 +358,14 @@ func _on_snapshot(snap: Dictionary) -> void:
 		_controls.ability_cooldown_fraction = me["ability_cooldown"] / Tuning.ABILITIES[ability]["cooldown"]
 
 	var level: Dictionary = snap["level"]
+	var where: String = me.get("area", "")
+	where = where + " · " if where != "" else ""
 	match level["phase"]:
 		"fight":
-			_status.text = "Wave %d / %d" % [level["wave"], level["waves"]] if level["wave"] > 0 else ""
+			_status.text = where + ("Wave %d / %d" % [level["wave"], level["waves"]] if level["wave"] > 0 else "")
 			_panel.visible = false
 		"breather":
-			_status.text = "Breather · Wave %d in %d" % [level["wave"] + 1, ceili(level["breather_left"])]
+			_status.text = where + "Breather · Wave %d in %d" % [level["wave"] + 1, ceili(level["breather_left"])]
 			var messages: Array = _def.get("messages", [])
 			var msg: String = messages[(level["wave"] - 1) % messages.size()] if not messages.is_empty() else ""
 			_panel_title.text = "Your private message"

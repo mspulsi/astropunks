@@ -1,5 +1,5 @@
 extends Node2D
-## Draws the Level from simulation snapshots: arena, heal zones, players,
+## Draws the Level from simulation snapshots: arena or map terrain, heal zones, players,
 ## grunts and short effects for shots, blasts, stuns, zone drops and kills. The camera follows `me` (the local
 ## player), and positions are interpolated between the last two snapshots so
 ## 30 Hz simulation ticks look smooth at the display's frame rate.
@@ -17,6 +17,27 @@ const SPARK_LIFE := 0.12
 ## The aim guide: a short band as wide as the shot, fading out.
 const AIM_GUIDE_LENGTH := 130.0
 const ARMOR_STEEL := Color("c9d3de")
+## Terrain, in the futuristic-space direction (ticket 16). Flat shapes for
+## now: violet-gray rock, dark teal water with a glowing shore, blue-green
+## alien plants drawn over the players inside them.
+const SOLID_FILL := Color("3b3750")
+const SOLID_TOP := Color("4a4566")
+const SOLID_EDGE := Color("736c98")
+const GAP_FILL := Color("082b35")
+const GAP_DEEP := Color("061f27")
+const GAP_SHORE := Color("2c9aa3")
+const COVER_FILL := Color("1f6f62")
+const COVER_LEAF := [Color("2f9a7f"), Color("23826f"), Color("49b89a")]
+## Off the map: open space with stars.
+const VOID := Color("06080c")
+## Area styles: floor, the rim drawn just outside the Area's edge (a cliff, a
+## station wall, a hedge, a glowing arena wall), and the floor detail.
+const STYLES := {
+	"open": {"floor": Color("1b2320"), "rim": Color("3c4640"), "rim_width": 26.0, "detail": Color("232d29")},
+	"interior": {"floor": Color("232831"), "rim": Color("8f99ad"), "rim_width": 26.0, "detail": Color("2f3541")},
+	"forest": {"floor": Color("15211a"), "rim": Color("24402f"), "rim_width": 34.0, "detail": Color("1c2c22")},
+	"arena": {"floor": Color("221b28"), "rim": Color("b0607f"), "rim_width": 22.0, "detail": Color("31263a")},
+}
 const ARMOR_CRACK := Color("ffb347")
 
 var me := 1
@@ -27,6 +48,98 @@ var _prev := {}
 var _curr := {}
 var _alpha := 1.0
 var _effects: Array[Dictionary] = []  # {type, ..., age, life}
+var _solids: Array[PackedVector2Array] = []
+var _solid_tops: Array[PackedVector2Array] = []
+var _gaps: Array[PackedVector2Array] = []
+var _gap_deeps: Array[PackedVector2Array] = []
+var _covers: Array[PackedVector2Array] = []
+var _leaves: Array[Vector3] = []  # x, y, radius of the leaf blobs drawn on Cover
+var _areas: Array[Dictionary] = []  # {polygon, style, closed (outline), details: [Vector3], tiles: [Rect2], rings: {center, radii}}
+var _stars: Array[Vector3] = []  # x, y, size
+
+
+## The Level's map (Simulation.map_of), or {} for a plain arena. Sets the
+## arena to the map's size and prepares the terrain shapes once.
+func set_map(map: Dictionary) -> void:
+	if map.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 16
+	var bounds := Rect2()
+	for area: Dictionary in map.get("areas", []):
+		var poly := PackedVector2Array(area["points"])
+		var style: String = area.get("style", "open")
+		var box := Simulation._box_of(poly)
+		bounds = box if bounds.size == Vector2.ZERO else bounds.merge(box)
+		var closed := poly.duplicate()
+		closed.append(poly[0])
+		var info := {"polygon": poly, "style": style, "closed": closed, "details": [], "tiles": [], "rings": {}}
+		match style:
+			"interior":
+				# Floor plates: grid squares wholly inside the Area.
+				var step := 64.0
+				var y := floorf(box.position.y / step) * step
+				while y < box.end.y:
+					var x := floorf(box.position.x / step) * step
+					while x < box.end.x:
+						var cell := Rect2(x, y, step, step)
+						if [cell.position, Vector2(cell.end.x, y), cell.end, Vector2(x, cell.end.y)].all(
+								func(c: Vector2) -> bool: return Geometry2D.is_point_in_polygon(c, poly)):
+							info["tiles"].append(cell)
+						x += step
+					y += step
+			"arena":
+				var center := box.get_center()
+				var inner := INF
+				for i in poly.size():
+					inner = minf(inner, center.distance_to(Geometry2D.get_closest_point_to_segment(center, poly[i], poly[(i + 1) % poly.size()])))
+				var radii := []
+				var r := 70.0
+				while r < inner - 20.0:
+					radii.append(r)
+					r += 70.0
+				info["rings"] = {"center": center, "radii": radii}
+			_:
+				# Pebbles on open ground, moss in the forest.
+				var gap := 70.0 if style == "open" else 55.0
+				var y := box.position.y
+				while y < box.end.y:
+					var x := box.position.x
+					while x < box.end.x:
+						var at := Vector2(x, y) + Vector2(rng.randf_range(-20, 20), rng.randf_range(-20, 20))
+						if Geometry2D.is_point_in_polygon(at, poly):
+							info["details"].append(Vector3(at.x, at.y, rng.randf_range(3.0, 7.0) if style == "open" else rng.randf_range(10.0, 22.0)))
+						x += gap
+					y += gap
+		_areas.append(info)
+	var space := bounds.grow(1200.0)
+	for i in int(space.get_area() / 25000.0):
+		_stars.append(Vector3(rng.randf_range(space.position.x, space.end.x), rng.randf_range(space.position.y, space.end.y), rng.randf_range(0.8, 2.4)))
+	for b: Dictionary in map.get("barriers", []):
+		var poly := PackedVector2Array(b["points"])
+		match b["kind"]:
+			"solid":
+				_solids.append(poly)
+				for inner in Geometry2D.offset_polygon(poly, -12.0):
+					_solid_tops.append(inner)
+			"gap":
+				_gaps.append(poly)
+				for inner in Geometry2D.offset_polygon(poly, -40.0):
+					_gap_deeps.append(inner)
+			"cover":
+				_covers.append(poly)
+				var box := Rect2(poly[0], Vector2.ZERO)
+				for q in poly:
+					box = box.expand(q)
+				var y := box.position.y
+				while y <= box.end.y:
+					var x := box.position.x
+					while x <= box.end.x:
+						var at := Vector2(x, y) + Vector2(rng.randf_range(-10, 10), rng.randf_range(-10, 10))
+						if Geometry2D.is_point_in_polygon(at, poly):
+							_leaves.append(Vector3(at.x, at.y, rng.randf_range(12.0, 20.0)))
+						x += 30.0
+					y += 30.0
 
 
 ## Called after every simulation step.
@@ -92,8 +205,12 @@ func _lerped(key: String) -> Array:
 func _draw() -> void:
 	var view := get_viewport_rect().size / scale.x
 	var center := _my_position()
-	# Floor beyond the arena, then the arena with a grid.
-	draw_rect(Rect2(center - view, view * 2.0), UI.BG.darkened(0.35))
+	var seen := Rect2(center - view, view * 2.0)
+	if _areas.is_empty():
+		# Floor beyond the arena (the arena itself is drawn below).
+		draw_rect(seen, UI.BG.darkened(0.35))
+	else:
+		_draw_map_ground(seen)
 	if arena != Vector2.ZERO:
 		var r := Rect2(-arena / 2.0, arena)
 		draw_rect(r, UI.BG)
@@ -107,6 +224,19 @@ func _draw() -> void:
 			draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), UI.CARD, 2.0)
 			y += step
 		draw_rect(r, UI.LINE, false, 6.0)
+
+	for poly in _gaps:
+		draw_colored_polygon(poly, GAP_FILL)
+	for poly in _gap_deeps:
+		draw_colored_polygon(poly, GAP_DEEP)
+	for poly in _gaps:
+		_outline(poly, GAP_SHORE, 3.0)
+	for poly in _solids:
+		draw_colored_polygon(poly, SOLID_FILL)
+	for poly in _solid_tops:
+		draw_colored_polygon(poly, SOLID_TOP)
+	for poly in _solids:
+		_outline(poly, SOLID_EDGE, 3.0)
 
 	for z: Dictionary in _curr.get("zones", []):
 		_heal_zone(z)
@@ -157,6 +287,7 @@ func _draw() -> void:
 			_bar(pos + Vector2(-w / 2.0, -r_enemy - 12), w, g["health"] / g["max_health"], UI.ENEMY)
 
 	var r_player := Tuning.PLAYER_RADIUS
+	var my_body := {}
 	for p in _lerped("players"):
 		var pos: Vector2 = p["position"]
 		var color: Color = UI.ROLE_COLORS[ROLE_INDEX.get(p["role"], 0)]
@@ -172,11 +303,56 @@ func _draw() -> void:
 			_buff_mark(pos, r_player)
 		draw_circle(pos, r_player, color)
 		if p["id"] == me:
+			my_body = {"pos": pos, "color": color}
 			draw_arc(pos, r_player + 3, 0, TAU, 32, Color.WHITE, 2.0)
+
+	# Plants over the players and enemies inside them: they show through, dimmed.
+	for poly in _covers:
+		draw_colored_polygon(poly, Color(COVER_FILL, 0.55))
+	for i in _leaves.size():
+		var leaf := _leaves[i]
+		draw_circle(Vector2(leaf.x, leaf.y), leaf.z, Color(COVER_LEAF[i % COVER_LEAF.size()], 0.6))
+	# Your own view stays clear: you always see yourself, even in the plants.
+	if not my_body.is_empty() and not _covers.is_empty():
+		draw_circle(my_body["pos"], r_player, Color(my_body["color"], 0.85))
+		draw_arc(my_body["pos"], r_player + 3, 0, TAU, 32, Color.WHITE, 2.0)
 
 	for e in _effects:
 		if e["type"] == "shot":
 			_shot(e)
+
+
+## Space and stars off the map, then each Area: its rim first (so only the part
+## outside the joined ground stays visible), then the floors over all the rims,
+## then the floor detail.
+func _draw_map_ground(seen: Rect2) -> void:
+	draw_rect(seen, VOID)
+	for star in _stars:
+		if seen.has_point(Vector2(star.x, star.y)):
+			draw_circle(Vector2(star.x, star.y), star.z, Color(1, 1, 1, 0.25 + 0.12 * star.z))
+	for a in _areas:
+		var st: Dictionary = STYLES.get(a["style"], STYLES["open"])
+		draw_polyline(a["closed"], st["rim"], st["rim_width"] * 2.0, true)
+	for a in _areas:
+		draw_colored_polygon(a["polygon"], STYLES.get(a["style"], STYLES["open"])["floor"])
+	for a in _areas:
+		var detail: Color = STYLES.get(a["style"], STYLES["open"])["detail"]
+		for d: Vector3 in a["details"]:
+			if seen.has_point(Vector2(d.x, d.y)):
+				draw_circle(Vector2(d.x, d.y), d.z, detail)
+		for t: Rect2 in a["tiles"]:
+			if seen.intersects(t):
+				draw_rect(t.grow(-3.0), detail, false, 2.0)
+				draw_circle(t.position + Vector2(8, 8), 2.0, detail.lightened(0.15))
+		if not a["rings"].is_empty():
+			for r: float in a["rings"]["radii"]:
+				draw_arc(a["rings"]["center"], r, 0, TAU, 48, detail, 3.0)
+
+
+func _outline(poly: PackedVector2Array, color: Color, width: float) -> void:
+	var closed := poly.duplicate()
+	closed.append(poly[0])
+	draw_polyline(closed, color, width, true)
 
 
 func _bar(at: Vector2, width: float, fraction: float, color: Color) -> void:

@@ -21,7 +21,7 @@ One 10-20 minute play-through of a hand-built map: the Party explores its Areas 
 _Avoid_: Match, round, run
 
 **Area**:
-One space of a Level's map, indoors or out (a hangar, a crater, a jungle clearing), bounded by Barriers and joined to other Areas. Routes between Areas branch, so the Party chooses where to go.
+One distinguishable space of a Level's map, indoors or out (a lakeside clearing, station corridors, an alien forest, a boss arena). Each Area is a shaped piece of ground with its own style; the map is all its Areas joined, and off the ground is off the map. Routes between Areas branch, so the Party chooses where to go.
 _Avoid_: Room (an Area is often outdoors), sector, zone (a heal zone is something else)
 
 **Barrier**:

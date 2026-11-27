@@ -60,7 +60,24 @@ const ENEMIES := {
 ## scaling). A wave with armored enemies adds armored_per_extra_player for each
 ## extra player, rounded down; a wave without any stays without.
 ## breather: seconds of calm between waves. arena: playable size, centered on 0.
+## map (optional): a map file (see res://data/maps/outpost.gd) whose size
+## replaces arena, with Barriers, Areas, a start spot and spawn points.
 const LEVELS := {
+	# The first map Level (ticket 16): waves still arrive, but on a hand-built
+	# map with Barriers, from the map's spawn point nearest the Party (at least
+	# min_spawn_distance away). Enemies wait in their Areas from ticket 24.
+	"outpost": {
+		"map": "res://data/maps/outpost.gd",
+		"waves": [{"grunts": 3}, {"grunts": 4, "armored": 1}, {"grunts": 5, "armored": 2}],
+		"grunts_per_extra_player": 2,
+		"armored_per_extra_player": 0.5,
+		"breather": 10.0,
+		"min_spawn_distance": 450.0,
+		"messages": [
+			"The station is ahead. Its tunnels are narrow, so don't bunch up in them.",
+			"Two tunnels lead out to the forest. The trunks block shots; the undergrowth doesn't.",
+		],
+	},
 	"practice": {
 		"waves": [{"grunts": 3}, {"grunts": 5, "armored": 1}, {"grunts": 6, "armored": 2}],
 		"grunts_per_extra_player": 2,

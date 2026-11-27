@@ -50,7 +50,7 @@ func _ready() -> void:
 ## Developer aid for two instances on one computer (ticket 08):
 ##   -- --host [--autostart] [--demo]      host the LAN test game
 ##   -- --join=127.0.0.1 [--demo]          join it
-## Either takes --role=<damager|support_tank|healer_enhancer>.
+## Either takes --role=<damager|support_tank|healer_enhancer>; the Host also --level=<practice|outpost>.
 ## --autostart starts the Level as soon as someone joins; --demo lets bots play.
 func _open_lan_test(user_args: PackedStringArray) -> void:
 	Store.use_sample_data()
@@ -60,12 +60,14 @@ func _open_lan_test(user_args: PackedStringArray) -> void:
 			args.merge({"auto": "join", "address": arg.trim_prefix("--join=")}, true)
 		elif arg.begins_with("--role="):
 			args["role"] = arg.trim_prefix("--role=")
+		elif arg.begins_with("--level="):
+			args["level"] = arg.trim_prefix("--level=")
 	_go("home", {"_root": true})
 	_go("lan_test", args)
 
 
 ## Developer aid for screenshots and recordings: opens one screen directly with
-## a sample signed-in Profile, e.g.  -- --screen=level --demo [--role=support_tank]
+## a sample signed-in Profile, e.g.  -- --screen=level --demo [--role=support_tank] [--level=outpost]
 ## With --demo the Level is played by a bot. With --capture=<png> --after=<s>
 ## it saves a screenshot after that many seconds and quits.
 func _open_for_capture(screen: String, demo: bool) -> void:
@@ -74,6 +76,8 @@ func _open_for_capture(screen: String, demo: bool) -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--role="):
 			args["role"] = arg.trim_prefix("--role=")
+		elif arg.begins_with("--level="):
+			args["level"] = arg.trim_prefix("--level=")
 	match screen:
 		"loadout_edit":
 			args["id"] = Store.loadouts[0]["id"]
@@ -139,7 +143,7 @@ func _smoke() -> void:
 		["splash", {}], ["sign_in", {}], ["home", {}], ["loadouts", {}],
 		["loadout_edit", {"id": first_id}], ["history", {}], ["profile", {}],
 		["permission", {"next": "lobby_host"}], ["lobby_host", {}], ["join", {}],
-		["lobby_player", {}], ["lan_test", {}], ["practice", {}], ["level", {"role": "support_tank"}],
+		["lobby_player", {}], ["lan_test", {}], ["practice", {}], ["level", {"role": "support_tank"}], ["level", {"role": "damager", "level": "outpost"}],
 		["level_end", {"outcome": "won", "time": 312.0, "waves": 3, "waves_cleared": 3, "kills": 16}],
 		["home", {}],
 	]

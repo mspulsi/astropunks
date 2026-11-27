@@ -88,6 +88,28 @@ func label(text: String, muted := false, size := 16, wrap := true) -> Label:
 ## on_change(role_key) is called on every pick, including the starting one.
 ## If the Loadouts haven't been loaded yet, they are, and the start moves to
 ## the active Loadout's Role unless the player has already picked.
+## Two toggles to pick the Level to play: the arena with waves, or the first
+## map (ticket 16). on_change gets a Tuning.LEVELS key.
+const LEVEL_CHOICES := [["practice", "Arena"], ["outpost", "Outpost map"]]
+
+func level_picker(on_change: Callable, initial := "practice") -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var group := ButtonGroup.new()
+	for choice: Array in LEVEL_CHOICES:
+		var b := Button.new()
+		b.text = choice[1]
+		b.toggle_mode = true
+		b.button_group = group
+		b.custom_minimum_size.y = 48
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_stylebox_override("pressed", UI.flat(UI.CARD, UI.FG, 2))
+		b.set_pressed_no_signal(choice[0] == initial)
+		b.pressed.connect(func(): on_change.call(choice[0]))
+		row.add_child(b)
+	return row
+
+
 func role_picker(on_change: Callable, initial := "") -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)

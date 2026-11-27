@@ -145,5 +145,6 @@ An iPhone-first, in-person-only co-op action game for a Party of 2-10 players wh
 ## Further Notes
 
 - Glossary terms (Party, Lobby, Level, Area, Barrier, Fight, Breather, Beacon, Checkpoint, Role, Host, Downed, Proximity, Cosmetic, Profile, Loadout, Level Result, Join Code) are defined in `GLOSSARY.md`; ADRs 0001-0006 record the major decisions.
+- **Map direction (2026-11-26):** hand-built maps progress up the screen (the Party moves "north"), not to the right. Generated maps could randomize the direction.
 - **Vision beyond Milestone 1 (2026-11-26):** Levels with objectives beyond "beat every enemy, beat the boss" that the Party has to discover (where to go, things to activate, split objectives that need players in two places at once); consumables bought at Beacons; larger branching maps. Milestone 1 starts simpler.
 - HW 8 deliverables built from this spec: storyboard of the full flow (launch, sign-in, home, Loadouts, Lobby, a Level with a Fight and a Breather, end screen), a persistent-data ERD with a runtime-state sketch, and a Godot navigation shell with stubbed screens.
