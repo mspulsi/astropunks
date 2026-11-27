@@ -161,9 +161,7 @@ func _draw() -> void:
 		var pos: Vector2 = p["position"]
 		var color: Color = UI.ROLE_COLORS[ROLE_INDEX.get(p["role"], 0)]
 		if p["downed"]:
-			draw_circle(pos, r_player, UI.MUTED.darkened(0.3))
-			draw_line(pos + Vector2(-8, -8), pos + Vector2(8, 8), UI.WARN, 3.0)
-			draw_line(pos + Vector2(-8, 8), pos + Vector2(8, -8), UI.WARN, 3.0)
+			_downed(p, pos, r_player, color)
 			continue
 		if p["id"] == me and aim.length() > Tuning.AIM_DEADZONE:
 			_aim_guide(pos, aim.normalized(), Tuning.ROLES[p["role"]]["attack"].get("width", 4.0))
@@ -243,6 +241,35 @@ func _buff_mark(pos: Vector2, radius: float) -> void:
 	var top := pos + Vector2(0, -radius - 14.0)
 	draw_line(top + Vector2(-5, 0), top + Vector2(5, 0), c, 3.0)
 	draw_line(top + Vector2(0, -5), top + Vector2(0, 5), c, 3.0)
+
+
+## A Downed player: gray with a cross. While they can still be revived, a
+## dashed circle shows how close a teammate must stand, a ring in Warn red
+## drains as they bleed out (blinking in the last few seconds), and a white arc
+## fills while a revive is under way. Once out, they fade and the rings go.
+func _downed(p: Dictionary, pos: Vector2, radius: float, color: Color) -> void:
+	if p.get("out", false):
+		draw_circle(pos, radius, Color(UI.MUTED.darkened(0.5), 0.6))
+		draw_line(pos + Vector2(-7, -7), pos + Vector2(7, 7), Color(UI.MUTED, 0.7), 3.0)
+		draw_line(pos + Vector2(-7, 7), pos + Vector2(7, -7), Color(UI.MUTED, 0.7), 3.0)
+		return
+	var reach: float = Tuning.REVIVE["range"]
+	for i in 20:
+		var a := TAU * i / 20.0
+		draw_arc(pos, reach, a, a + TAU / 40.0, 4, Color(color, 0.45), 2.0)
+	draw_circle(pos, radius, UI.MUTED.darkened(0.3))
+	draw_arc(pos, radius, 0, TAU, 24, Color(color, 0.8), 2.0)
+	draw_line(pos + Vector2(-8, -8), pos + Vector2(8, 8), UI.WARN, 3.0)
+	draw_line(pos + Vector2(-8, 8), pos + Vector2(8, -8), UI.WARN, 3.0)
+	var bleed: float = p.get("bleed_left", 0.0)
+	var left := bleed / Tuning.REVIVE["bleed_out"]
+	var alpha := 0.9
+	if bleed < 5.0 and p.get("revive_progress", 0.0) == 0.0:
+		alpha = 0.4 + 0.5 * absf(sin(Time.get_ticks_msec() / 160.0))
+	draw_arc(pos, radius + 6.0, -PI / 2, -PI / 2 + TAU * left, 40, Color(UI.WARN, alpha), 4.0)
+	var progress: float = p.get("revive_progress", 0.0)
+	if progress > 0.0:
+		draw_arc(pos, radius + 12.0, -PI / 2, -PI / 2 + TAU * progress, 40, Color.WHITE, 5.0)
 
 
 ## Intact armor: a thick steel ring with rivets, plainly a shell to crack.

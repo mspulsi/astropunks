@@ -36,6 +36,14 @@ const ABILITIES := {
 		"damage_multiplier": 1.5, "cooldown": 10.0},
 }
 
+## Downed and revive (ticket 14). A standing teammate whose center is within
+## range of a Downed player revives them after time seconds of staying there,
+## back at health_fraction of max health; moving away cancels it. bleed_out is
+## how long teammates have to start and finish a revive (the timer pauses while
+## one is under way); after that the player is out of the Level for good (decided
+## 2026-11-24: no coming back at the next Breather). First numbers, not yet playtested.
+const REVIVE := {"range": 70.0, "time": 3.0, "health_fraction": 0.4, "bleed_out": 15.0}
+
 ## armor (optional): while intact the enemy takes only damage_taken of any
 ## damage. A Support/Tank stun shot breaks it for break seconds, when it takes
 ## full damage: the window for the Damagers to blast.

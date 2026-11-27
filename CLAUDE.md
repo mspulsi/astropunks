@@ -44,12 +44,11 @@ The game is an in-person co-op iPhone game in Godot 4.7 (`game/`). Spec and tick
 - `game/export_presets.cfg` is also git-ignored. It holds the iOS signing setup and the `NSLocalNetworkUsageDescription` plist entry that LAN play needs.
 - Both files must be copied over by hand on a fresh clone.
 
-### Where things stand (2026-11-24)
+### Where things stand (2026-11-26)
 
-- **Done:** tickets 01–03, 06–08 and 10–13. Two players play over ENet, all three Roles have their abilities (the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone), and armored enemies need a stun to break their armor.
+- **Done:** tickets 01–03, 06–08 and 10–14. Two players play over ENet, all three Roles have their abilities (the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone), armored enemies need a stun to break their armor, and Downed players can be revived before they bleed out.
 - **Levels are explored maps, not waves (ADR 0006, decided 2026-11-26):** hand-built maps of Areas with branching routes, three Barrier kinds, enemies that wake on sight, true line of sight, and Beacons for Checkpoints and Role swaps. Tickets 15–18 were reworked and 24–27 added. The order is 16 → 24 → 25 / 26 → 18 → 27.
-- **Suggested next:** 14 (Downed and revive; bleed-out is decided, see the ticket), then 16 (the map foundation).
+- **Suggested next:** 16 (the map foundation for explored Levels).
 - **Waiting on the user:**
-  - 14: does the 2-player auto-revive at the end of a Fight (spec story 59) stay?
   - 09 (the BLE spike) needs a second iPhone.
 - **Course deliverables still open:** 04 (Level history with an offline queue) and 05 (README and grader hand-off).

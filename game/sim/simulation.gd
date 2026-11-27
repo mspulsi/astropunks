@@ -20,7 +20,8 @@ extends RefCounted
 ## Snapshot (plain Variants, safe to send over the network):
 ##   tick: int
 ##   players: [{id, role, position, facing, health, max_health, downed, ability_cooldown,
-##              buffed (standing in a heal zone)}]
+##              buffed (standing in a heal zone), bleed_left (seconds, 0 unless
+##              Downed), revive_progress (0..1), out (bled out: Downed for good)}]
 ##   enemies: [{id, kind, position, health, max_health, stunned,
 ##              armor: "none" | "intact" | "broken", armor_back_in (seconds, 0 unless broken)}]
 ##   zones:   [{id, player, position, radius, time_left}]   heal zones on the ground
@@ -33,10 +34,15 @@ extends RefCounted
 ##            {type: "heal_zone", player, position, radius, duration}
 ##            {type: "killed", enemy, position}
 ##            {type: "downed", player}
+##            {type: "revived", player}
+##            {type: "bled_out", player}
 ##            {type: "wave", wave}
 ##
 ## Level definition (optional, see Tuning.LEVELS): waves, grunts_per_extra_player,
 ## breather, spawn_distance, arena. Without one, nothing spawns on its own.
+## A Downed player is revived by a standing teammate staying close for
+## Tuning.REVIVE.time, or is out for good once the bleed-out time runs out. In
+## a 2-player Party a Downed (not out) player also gets up when a Fight ends.
 ## The Level fails when every player is Downed and is won when the last wave
 ## is cleared. The outcome is reported; stepping further changes nothing about it.
 
@@ -71,6 +77,8 @@ func _init(party: Array, level := {}) -> void:
 		assert(Tuning.ROLES.has(role), "Unknown role: %s" % role)
 		var p := PlayerState.new(entry["id"], role, entry.get("position", Vector2.ZERO))
 		p.health = clampf(entry.get("health", p.max_health), 0.0, p.max_health)
+		if p.is_downed():
+			_down(p)
 		_players.append(p)
 	_level = level
 	_rng.seed = level.get("seed", 1)
@@ -113,6 +121,7 @@ func step() -> void:
 	_update_zones()
 	for p in _players:
 		_update_player(p)
+	_update_revives()
 	for i in range(_enemies.size() - 1, -1, -1):
 		var dead := _enemies[i]
 		if dead.health <= 0.0:
@@ -129,7 +138,8 @@ func snapshot() -> Dictionary:
 		players.append({
 			"id": p.id, "role": p.role, "position": p.position, "facing": p.facing,
 			"health": p.health, "max_health": p.max_health, "downed": p.is_downed(),
-			"ability_cooldown": p.cooldown, "buffed": p.buffed,
+			"ability_cooldown": p.cooldown, "buffed": p.buffed, "bleed_left": p.bleed_left,
+			"revive_progress": p.revive_progress / Tuning.REVIVE["time"], "out": p.out,
 		})
 	var enemies := []
 	for e in _enemies:
@@ -244,6 +254,54 @@ func _stun_shot(p: PlayerState) -> void:
 	})
 
 
+# --- Downed and revive --------------------------------------------------------
+
+func _down(p: PlayerState) -> void:
+	p.health = 0.0
+	p.move = Vector2.ZERO
+	p.attacking = false
+	p.bleed_left = Tuning.REVIVE["bleed_out"]
+	p.revive_progress = 0.0
+
+
+## Each Downed player is either being revived (a standing teammate within
+## range: progress builds, the bleed-out timer pauses) or bleeding out
+## (progress resets, the timer runs). One reviver is enough; more do not speed it up.
+func _update_revives() -> void:
+	var r: Dictionary = Tuning.REVIVE
+	for p in _players:
+		if not p.is_downed() or p.out:
+			continue
+		var helped := _players.any(func(q: PlayerState) -> bool:
+			return q != p and not q.is_downed() and q.position.distance_to(p.position) <= r["range"])
+		if helped:
+			p.revive_progress += DT
+			if p.revive_progress >= r["time"] - _EPSILON:
+				_revive(p)
+		else:
+			p.revive_progress = 0.0
+			p.bleed_left = _tick_down(p.bleed_left)
+			if p.bleed_left == 0.0:
+				p.out = true
+				_events.append({"type": "bled_out", "player": p.id})
+
+
+func _revive(p: PlayerState) -> void:
+	p.health = p.max_health * Tuning.REVIVE["health_fraction"]
+	p.bleed_left = 0.0
+	p.revive_progress = 0.0
+	_events.append({"type": "revived", "player": p.id})
+
+
+## In a 2-player Party a Downed partner gets up when a Fight ends (spec story 59).
+func _end_fight() -> void:
+	if _players.size() != 2:
+		return
+	for p in _players:
+		if p.is_downed() and not p.out:
+			_revive(p)
+
+
 ## Healer/Enhancer ability: a zone on the ground at the Healer's feet. Needs
 ## no target, so it always fires when ready. It takes effect from the next step.
 func _heal_zone(p: PlayerState) -> void:
@@ -296,8 +354,7 @@ func _update_enemy(e: EnemyState) -> void:
 		e.attack_cooldown = e.attack_interval
 		target.health = maxf(target.health - e.contact_damage, 0.0)
 		if target.is_downed():
-			target.move = Vector2.ZERO
-			target.attacking = false
+			_down(target)
 			_events.append({"type": "downed", "player": target.id})
 
 
@@ -316,6 +373,7 @@ func _update_level() -> void:
 	if _waves().is_empty():
 		return
 	if _phase == "fight" and _enemies.is_empty():
+		_end_fight()
 		if _wave >= _waves().size():
 			_finish("won")
 		else:
@@ -420,6 +478,9 @@ class PlayerState:
 	var aim := Vector2.ZERO
 	var ability_pressed := false
 	var buffed := false
+	var bleed_left := 0.0  # while Downed: time left to be revived
+	var revive_progress := 0.0  # seconds a teammate has spent reviving
+	var out := false  # bled out: Downed for the rest of the Level
 
 	func _init(p_id: int, p_role: String, p_position: Vector2) -> void:
 		var stats: Dictionary = Tuning.ROLES[p_role]

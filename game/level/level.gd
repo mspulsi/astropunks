@@ -301,7 +301,8 @@ func _toast(text: String) -> void:
 
 ## Demo mode (developer aid for recordings): a simple bot that circles the
 ## nearest grunt at a distance, shoots it, and blasts when grunts bunch up.
-## A Healer bot drops its zone when grunts come close.
+## A Healer bot drops its zone when grunts come close. Any bot drops
+## everything to go and stand by a Downed teammate until they are back up.
 func _bot_input() -> Dictionary:
 	var snap := _latest
 	if snap.is_empty():
@@ -311,6 +312,11 @@ func _bot_input() -> Dictionary:
 		if p["id"] == _me:
 			me = p
 	var pos: Vector2 = me["position"]
+	for p: Dictionary in snap["players"]:
+		if p["id"] != _me and p["downed"] and not p.get("out", false):
+			var to_mate: Vector2 = p["position"] - pos
+			var walk := to_mate.normalized() if to_mate.length() > 30.0 else Vector2.ZERO
+			return {"move": walk, "aim": Vector2.ZERO, "attack": false}
 	var nearest := {}
 	var near_count := 0
 	for e: Dictionary in snap["enemies"]:
@@ -361,6 +367,14 @@ func _on_snapshot(snap: Dictionary) -> void:
 			_panel_title.text = "Your private message"
 			_panel_body.text = "“%s”" % msg
 			_panel.visible = true
+
+	if me["downed"] and level["outcome"] == "":
+		if me.get("out", false):
+			_status.text = "You bled out. Cheer the Party on!"
+		elif me.get("revive_progress", 0.0) > 0.0:
+			_status.text = "Being revived… %d%%" % roundi(100.0 * me["revive_progress"])
+		else:
+			_status.text = "DOWNED · a teammate must stand by you · %d s" % ceili(me.get("bleed_left", 0.0))
 
 	# Clients finish when the Host's reliable "end" message arrives instead.
 	if level["outcome"] != "" and not _ended and _mode != "client":
