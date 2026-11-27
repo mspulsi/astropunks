@@ -1,14 +1,20 @@
 class_name UI
 extends RefCounted
-## Shared look: colors and the app-wide Theme (matches the storyboard's dark palette).
+## Shared look: colors and the app-wide Theme. A soft light scheme with a
+## space-violet accent (2026-11-27, replacing the storyboard's dark palette and
+## dark teal accent at the user's request).
 
-const BG := Color("121615")
-const CARD := Color("1a201f")
-const LINE := Color("34403c")
-const FG := Color("e8eeeb")
-const MUTED := Color("9aa6a1")
-const ACCENT := Color("0f6b63")
-const WARN := Color("ff8a80")
+const BG := Color("e9edf3")
+const CARD := Color("ffffff")
+const LINE := Color("cbd3de")
+const FG := Color("1f2633")
+const MUTED := Color("6b7585")
+const ACCENT := Color("6c5ce7")
+const WARN := Color("d64545")
+## Text drawn over the game world (the Level's top bar): white with a dark outline,
+## so it reads on any floor.
+const HUD_FG := Color.WHITE
+const HUD_OUTLINE := Color(0.08, 0.09, 0.12, 0.9)
 const ROLE_COLORS := [Color("f08a52"), Color("6f9ce6"), Color("58c27a")]
 const ENEMY := Color("d9534f")
 
@@ -57,23 +63,28 @@ static func make_theme() -> Theme:
 	t.default_font_size = 18
 	for c in ["Label", "Button", "LineEdit", "CheckBox", "OptionButton"]:
 		t.set_color("font_color", c, FG)
+	# Godot's defaults for these are white, which vanishes on light buttons.
+	for c in ["Button", "OptionButton", "CheckBox"]:
+		for state in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+			t.set_color(state, c, FG)
 	t.set_color("font_placeholder_color", "LineEdit", MUTED)
 	t.set_stylebox("normal", "LineEdit", flat(CARD, LINE, 1))
 	t.set_stylebox("focus", "LineEdit", flat(CARD, ACCENT, 2))
 	t.set_stylebox("panel", "PanelContainer", flat(CARD, LINE, 1))
 	for c in ["Button", "OptionButton"]:
 		t.set_stylebox("normal", c, flat(CARD, LINE, 1))
-		t.set_stylebox("hover", c, flat(CARD.lightened(0.1), ACCENT, 1))
-		t.set_stylebox("pressed", c, flat(CARD.lightened(0.2), ACCENT, 1))
-		t.set_stylebox("disabled", c, flat(CARD.darkened(0.2), LINE, 1))
+		t.set_stylebox("hover", c, flat(CARD.darkened(0.03), ACCENT, 1))
+		t.set_stylebox("pressed", c, flat(ACCENT.lerp(CARD, 0.85), ACCENT, 1))
+		t.set_stylebox("disabled", c, flat(BG, LINE, 1))
 		t.set_stylebox("focus", c, StyleBoxEmpty.new())
 	t.set_color("font_disabled_color", "Button", MUTED)
 	# Variations: "Primary" and "Danger" buttons.
 	t.set_type_variation("Primary", "Button")
 	t.set_stylebox("normal", "Primary", flat(ACCENT, ACCENT, 1))
-	t.set_stylebox("hover", "Primary", flat(ACCENT.lightened(0.15), ACCENT, 1))
+	t.set_stylebox("hover", "Primary", flat(ACCENT.lightened(0.12), ACCENT, 1))
 	t.set_stylebox("pressed", "Primary", flat(ACCENT.darkened(0.15), ACCENT, 1))
-	t.set_color("font_color", "Primary", Color.WHITE)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		t.set_color(state, "Primary", Color.WHITE)
 	t.set_type_variation("Danger", "Button")
 	t.set_stylebox("normal", "Danger", flat(CARD, WARN, 1))
 	t.set_color("font_color", "Danger", WARN)

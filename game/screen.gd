@@ -103,7 +103,7 @@ func level_picker(on_change: Callable, initial := "practice") -> HBoxContainer:
 		b.button_group = group
 		b.custom_minimum_size.y = 48
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_stylebox_override("pressed", UI.flat(UI.CARD, UI.FG, 2))
+		b.add_theme_stylebox_override("pressed", UI.flat(UI.ACCENT.lerp(UI.CARD, 0.88), UI.ACCENT, 2))
 		b.set_pressed_no_signal(choice[0] == initial)
 		b.pressed.connect(func(): on_change.call(choice[0]))
 		row.add_child(b)

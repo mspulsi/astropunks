@@ -7,8 +7,10 @@ extends Node2D
 const Tuning := preload("res://sim/tuning.gd")
 const ROLE_INDEX := {"damager": 0, "support_tank": 1, "healer_enhancer": 2}
 ## World area visible on screen (the limited view), the same on every device:
-## about 1000 x 460 units on a phone in landscape, squarer on an iPad.
-const VIEW_AREA := 1000.0 * 460.0
+## about 1250 x 575 units on a phone in landscape, squarer on an iPad.
+## Zoomed out from 1000 x 460 (2026-11-26) once maps ran up the screen, where
+## the short side of the view is the way ahead.
+const VIEW_AREA := 1250.0 * 575.0
 ## Shots are drawn as a short tracer flying at this speed (units/s), then a
 ## spark where they hit. The hit itself is instant (hitscan).
 const TRACER_SPEED := 3500.0
@@ -18,26 +20,35 @@ const SPARK_LIFE := 0.12
 const AIM_GUIDE_LENGTH := 130.0
 const ARMOR_STEEL := Color("c9d3de")
 ## Terrain, in the futuristic-space direction (ticket 16). Flat shapes for
-## now: violet-gray rock, dark teal water with a glowing shore, blue-green
-## alien plants drawn over the players inside them.
-const SOLID_FILL := Color("3b3750")
-const SOLID_TOP := Color("4a4566")
-const SOLID_EDGE := Color("736c98")
-const GAP_FILL := Color("082b35")
-const GAP_DEEP := Color("061f27")
-const GAP_SHORE := Color("2c9aa3")
-const COVER_FILL := Color("1f6f62")
-const COVER_LEAF := [Color("2f9a7f"), Color("23826f"), Color("49b89a")]
-## Off the map: open space with stars.
-const VOID := Color("06080c")
+## now: violet-gray rock, teal water with a bright shore, blue-green alien
+## plants drawn over the players inside them. Lightened from a near-black
+## first pass (2026-11-26: "something a little lighter"), keeping mid-tone
+## floors so the Role colors, red enemies and white effects still stand out.
+const SOLID_FILL := Color("7a7493")
+const SOLID_TOP := Color("8d87a8")
+const SOLID_EDGE := Color("5b5575")
+const GAP_FILL := Color("2d7a8a")
+const GAP_DEEP := Color("236473")
+const GAP_SHORE := Color("9ce6ea")
+const COVER_FILL := Color("3c9a83")
+const COVER_LEAF := [Color("5cc0a1"), Color("47a98c"), Color("7fd6b9")]
+## Off the map: a dusky blue-violet sky with stars.
+const VOID := Color("232c48")
 ## Area styles: floor, the rim drawn just outside the Area's edge (a cliff, a
 ## station wall, a hedge, a glowing arena wall), and the floor detail.
 const STYLES := {
-	"open": {"floor": Color("1b2320"), "rim": Color("3c4640"), "rim_width": 26.0, "detail": Color("232d29")},
-	"interior": {"floor": Color("232831"), "rim": Color("8f99ad"), "rim_width": 26.0, "detail": Color("2f3541")},
-	"forest": {"floor": Color("15211a"), "rim": Color("24402f"), "rim_width": 34.0, "detail": Color("1c2c22")},
-	"arena": {"floor": Color("221b28"), "rim": Color("b0607f"), "rim_width": 22.0, "detail": Color("31263a")},
+	"open": {"floor": Color("5b675f"), "rim": Color("7f8a80"), "rim_width": 26.0, "detail": Color("67746b")},
+	"interior": {"floor": Color("5d6475"), "rim": Color("c8cfdb"), "rim_width": 26.0, "detail": Color("6a7284")},
+	"forest": {"floor": Color("435a4b"), "rim": Color("2f4c3a"), "rim_width": 34.0, "detail": Color("4d6655")},
+	"arena": {"floor": Color("5e4e68"), "rim": Color("e690b1"), "rim_width": 22.0, "detail": Color("6b5a76")},
 }
+## The plain practice arena: floor, grid and the ground beyond it.
+const ARENA_FLOOR := Color("525e5a")
+const ARENA_GRID := Color("5d6a65")
+const ARENA_EDGE := Color("8a958f")
+const ARENA_BEYOND := Color("2f3836")
+## A thin dark edge around every player and enemy so they read on any floor.
+const BODY_EDGE := Color(0.08, 0.09, 0.1, 0.85)
 const ARMOR_CRACK := Color("ffb347")
 
 var me := 1
@@ -208,22 +219,22 @@ func _draw() -> void:
 	var seen := Rect2(center - view, view * 2.0)
 	if _areas.is_empty():
 		# Floor beyond the arena (the arena itself is drawn below).
-		draw_rect(seen, UI.BG.darkened(0.35))
+		draw_rect(seen, ARENA_BEYOND)
 	else:
 		_draw_map_ground(seen)
 	if arena != Vector2.ZERO:
 		var r := Rect2(-arena / 2.0, arena)
-		draw_rect(r, UI.BG)
+		draw_rect(r, ARENA_FLOOR)
 		var step := 80.0
 		var x := r.position.x
 		while x <= r.end.x:
-			draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), UI.CARD, 2.0)
+			draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), ARENA_GRID, 2.0)
 			x += step
 		var y := r.position.y
 		while y <= r.end.y:
-			draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), UI.CARD, 2.0)
+			draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), ARENA_GRID, 2.0)
 			y += step
-		draw_rect(r, UI.LINE, false, 6.0)
+		draw_rect(r, ARENA_EDGE, false, 6.0)
 
 	for poly in _gaps:
 		draw_colored_polygon(poly, GAP_FILL)
@@ -274,7 +285,7 @@ func _draw() -> void:
 		var stunned: bool = g.get("stunned", false)
 		var body := UI.ENEMY if g["kind"] == "grunt" else UI.ENEMY.darkened(0.35)
 		draw_circle(pos, r_enemy, body.lerp(UI.MUTED, 0.55) if stunned else body)
-		draw_arc(pos, r_enemy, 0, TAU, 24, UI.ENEMY.darkened(0.5), 2.0)
+		draw_arc(pos, r_enemy, 0, TAU, 24, BODY_EDGE, 2.0)
 		match g.get("armor", "none"):
 			"intact":
 				_armor_plating(pos, r_enemy)
@@ -302,6 +313,7 @@ func _draw() -> void:
 		if p.get("buffed", false):
 			_buff_mark(pos, r_player)
 		draw_circle(pos, r_player, color)
+		draw_arc(pos, r_player, 0, TAU, 32, BODY_EDGE, 2.0)
 		if p["id"] == me:
 			my_body = {"pos": pos, "color": color}
 			draw_arc(pos, r_player + 3, 0, TAU, 32, Color.WHITE, 2.0)

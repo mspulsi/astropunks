@@ -73,10 +73,6 @@ const LEVELS := {
 		"armored_per_extra_player": 0.5,
 		"breather": 10.0,
 		"min_spawn_distance": 450.0,
-		"messages": [
-			"The station is ahead. Its tunnels are narrow, so don't bunch up in them.",
-			"Two tunnels lead out to the forest. The trunks block shots; the undergrowth doesn't.",
-		],
 	},
 	"practice": {
 		"waves": [{"grunts": 3}, {"grunts": 5, "armored": 1}, {"grunts": 6, "armored": 2}],
@@ -85,9 +81,5 @@ const LEVELS := {
 		"breather": 6.0,
 		"spawn_distance": 520.0,
 		"arena": Vector2(2400, 1600),
-		"messages": [
-			"Grunts are slow. Keep moving and circle them while you shoot.",
-			"Let them bunch up, then blast the pack. The blast finds the nearest grunt for you.",
-		],
 	},
 }

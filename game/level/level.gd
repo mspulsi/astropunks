@@ -173,6 +173,8 @@ func _build_hud() -> void:
 	v.add_child(_panel_title)
 	_panel_body = label("", true, 15)
 	_panel_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for l in [_health_text, _net_info, _status, _big]:
+		_over_world(l)
 	_panel_body.custom_minimum_size.x = 400
 	v.add_child(_panel_body)
 	_on_snapshot(_sim.snapshot() if _sim != null else Simulation.new(_party, _def).snapshot())
@@ -186,6 +188,14 @@ func _countdown() -> void:
 			return
 	_big.text = ""
 	_running = true
+
+
+## Text over the game world stays white with a dark outline (the app's text is
+## dark for its light menus).
+static func _over_world(l: Label) -> void:
+	l.add_theme_color_override("font_color", UI.HUD_FG)
+	l.add_theme_color_override("font_outline_color", UI.HUD_OUTLINE)
+	l.add_theme_constant_override("outline_size", 6)
 
 
 func _process(delta: float) -> void:
@@ -366,11 +376,7 @@ func _on_snapshot(snap: Dictionary) -> void:
 			_panel.visible = false
 		"breather":
 			_status.text = where + "Breather · Wave %d in %d" % [level["wave"] + 1, ceili(level["breather_left"])]
-			var messages: Array = _def.get("messages", [])
-			var msg: String = messages[(level["wave"] - 1) % messages.size()] if not messages.is_empty() else ""
-			_panel_title.text = "Your private message"
-			_panel_body.text = "“%s”" % msg
-			_panel.visible = true
+			_panel.visible = false  # private messages come back at Beacons (ticket 15)
 
 	if me["downed"] and level["outcome"] == "":
 		if me.get("out", false):

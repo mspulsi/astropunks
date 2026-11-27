@@ -4,6 +4,8 @@
 
 **Blocked by:** 26 (Beacons and Checkpoints)
 
+**Note (2026-11-27):** the old shared Breather message (one line per Level, the same for everyone) was removed at the user's request because it served no purpose. Private messages return here, per player, at Beacons.
+
 **Status:** ready-for-agent
 
 - [ ] A map holds a pool of private messages per Beacon, and the Host hands each player a different one where the pool allows

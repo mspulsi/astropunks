@@ -143,7 +143,7 @@ func _draw() -> void:
 
 	var c := _ability_center()
 	var ready := ability_enabled and ability_cooldown_fraction <= 0.0
-	var fill := ability_color if ready else UI.CARD
+	var fill := ability_color if ready else Color(0.12, 0.14, 0.2)
 	if _ability_held:
 		fill = fill.lightened(0.25)
 	draw_circle(c, ABILITY_RADIUS, Color(fill, 0.9))
