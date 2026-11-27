@@ -73,7 +73,7 @@ func test_stunned_enemies_neither_move_nor_attack_until_the_stun_wears_off() -> 
 	var hp: float = sim.snapshot()["players"][0]["health"]
 	_run(sim, STUN["stun"] - 0.2)
 	check_eq(_enemy(sim, walker)["position"], start, "a stunned enemy does not move")
-	check_eq(sim.snapshot()["players"][0]["health"], hp, "a stunned enemy in contact does not attack")
+	check_eq(sim.snapshot()["players"][0]["health"], hp, "a stunned enemy does not attack")
 	_run(sim, 1.5)
 	check(not _enemy(sim, e)["stunned"], "the stun wears off")
 	check(sim.snapshot()["players"][0]["health"] < hp, "then it attacks again")

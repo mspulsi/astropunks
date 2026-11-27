@@ -228,18 +228,6 @@ func test_grunt_chases_nearest_living_player() -> void:
 	check_near(_enemy(sim, b)["position"].x, 700 + GRUNT["speed"], "grunt B moves toward player 2", 0.5)
 
 
-func test_grunt_damages_player_on_contact() -> void:
-	var sim := _sim([{"id": 1, "role": "support_tank"}])
-	sim.spawn_enemy("grunt", Vector2(Tuning.PLAYER_RADIUS + GRUNT["radius"], 0))
-	sim.step()
-	var max_health: float = Tuning.ROLES["support_tank"]["max_health"]
-	check_eq(_player(sim, 1)["health"], max_health - GRUNT["contact_damage"], "hit on contact")
-	sim.step()
-	check_eq(_player(sim, 1)["health"], max_health - GRUNT["contact_damage"], "not hit again before the attack interval")
-	_run(sim, GRUNT["attack_interval"])
-	check_eq(_player(sim, 1)["health"], max_health - 2 * GRUNT["contact_damage"], "hit again after the attack interval")
-
-
 func test_grunt_does_not_damage_from_a_distance() -> void:
 	var sim := _sim([{"id": 1, "role": "damager"}])
 	sim.spawn_enemy("grunt", Vector2(300, 0))

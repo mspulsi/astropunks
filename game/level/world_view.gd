@@ -19,6 +19,12 @@ const SPARK_LIFE := 0.12
 ## The aim guide: a short band as wide as the shot, fading out.
 const AIM_GUIDE_LENGTH := 130.0
 const ARMOR_STEEL := Color("c9d3de")
+## Enemy attacks (ticket 29): a warning glow while winding up, acid-yellow globs,
+## and lobs with a red landing marker that fills as they fall.
+const WINDUP := Color("ffd54a")
+const GLOB := Color("d4f046")
+const LOB_SHOT := Color("ff9a3c")
+const DANGER := Color("ff4d4d")
 ## Terrain, in the futuristic-space direction (ticket 16). Flat shapes for
 ## now: violet-gray rock, teal water with a bright shore, blue-green alien
 ## plants drawn over the players inside them. Lightened from a near-black
@@ -167,6 +173,12 @@ func push_snapshot(snapshot: Dictionary) -> void:
 				_effects.append({"type": "blast", "at": ev["position"], "radius": ev["radius"], "age": 0.0, "life": 0.35})
 			"killed":
 				_effects.append({"type": "killed", "at": ev["position"], "age": 0.0, "life": 0.3})
+			"player_hit":
+				_effects.append({"type": "player_hit", "at": ev["position"], "age": 0.0, "life": 0.25})
+			"splash":
+				_effects.append({"type": "splash", "at": ev["position"], "radius": ev["radius"], "age": 0.0, "life": 0.4})
+			"fizzle":
+				_effects.append({"type": "fizzle", "at": ev["position"], "age": 0.0, "life": 0.2})
 			"heal_zone":
 				_effects.append({"type": "heal_zone", "at": ev["position"], "radius": ev["radius"], "age": 0.0, "life": 0.4})
 			"stun_shot":
@@ -277,6 +289,13 @@ func _draw() -> void:
 				draw_arc(e["at"], e["radius"], 0, TAU, 48, Color(1, 1, 1, 0.8 * (1.0 - t)), 3.0)
 			"killed":
 				draw_arc(e["at"], 14.0 + 26.0 * t, 0, TAU, 24, Color(UI.ENEMY, 1.0 - t), 3.0)
+			"player_hit":
+				draw_circle(e["at"], 6.0 + 12.0 * t, Color(DANGER, 0.8 * (1.0 - t)))
+			"splash":
+				draw_circle(e["at"], e["radius"] * (0.5 + 0.5 * t), Color(LOB_SHOT, 0.45 * (1.0 - t)))
+				draw_arc(e["at"], e["radius"], 0, TAU, 32, Color(DANGER, 1.0 - t), 3.0)
+			"fizzle":
+				draw_circle(e["at"], 4.0 + 6.0 * t, Color(GLOB, 0.6 * (1.0 - t)))
 
 	for g in _lerped("enemies"):
 		var pos: Vector2 = g["position"]
@@ -293,6 +312,8 @@ func _draw() -> void:
 				_armor_broken(pos, r_enemy, g.get("armor_back_in", 0.0) / kind["armor"]["break"])
 		if stunned:
 			_stun_mark(pos, r_enemy + (6.0 if g.get("armor", "none") != "none" else 0.0))
+		elif g.get("winding", false):
+			_windup_mark(pos, r_enemy)
 		if g["health"] < g["max_health"]:
 			var w := r_enemy * 2.3
 			_bar(pos + Vector2(-w / 2.0, -r_enemy - 12), w, g["health"] / g["max_health"], UI.ENEMY)
@@ -317,6 +338,9 @@ func _draw() -> void:
 		if p["id"] == me:
 			my_body = {"pos": pos, "color": color}
 			draw_arc(pos, r_player + 3, 0, TAU, 32, Color.WHITE, 2.0)
+
+	for q in _lerped("projectiles"):
+		_projectile(q)
 
 	# Plants over the players and enemies inside them: they show through, dimmed.
 	for poly in _covers:
@@ -477,6 +501,36 @@ func _armor_broken(pos: Vector2, radius: float, left: float) -> void:
 	var back := clampf(1.0 - left, 0.0, 1.0)
 	if back > 0.0:
 		draw_arc(pos, radius + 9.0, -PI / 2, -PI / 2 + TAU * back, 32, Color(ARMOR_STEEL, 0.6), 2.0)
+
+
+## About to fire: a pulsing warning ring and a "!" above the enemy.
+func _windup_mark(pos: Vector2, radius: float) -> void:
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 60.0)
+	draw_arc(pos, radius + 5.0 + 3.0 * pulse, 0, TAU, 24, Color(WINDUP, 0.6 + 0.4 * pulse), 3.0)
+	var top := pos + Vector2(0, -radius - 22.0)
+	draw_line(top, top + Vector2(0, 9), WINDUP, 4.0)
+	draw_circle(top + Vector2(0, 14), 2.2, WINDUP)
+
+
+## A glob: an acid-yellow blob with a short trail. A lob: a shadow sliding
+## along the ground, the shot arcing above it, and its landing spot marked
+## with a red circle that fills as it falls.
+func _projectile(q: Dictionary) -> void:
+	var pos: Vector2 = q["position"]
+	if q["kind"] == "lob":
+		var t: float = q.get("progress", 0.0)
+		var to: Vector2 = q["to"]
+		var splash: float = q.get("splash", 50.0)
+		draw_circle(to, splash, Color(DANGER, 0.12 + 0.18 * t))
+		draw_arc(to, splash, 0, TAU, 32, Color(DANGER, 0.9), 2.5)
+		draw_arc(to, splash * t, 0, TAU, 32, Color(DANGER, 0.6), 2.0)
+		draw_circle(pos, 9.0, Color(0, 0, 0, 0.25))
+		var lifted := pos + Vector2(0, -sin(PI * t) * 70.0)
+		draw_circle(lifted, 10.0, LOB_SHOT)
+		draw_arc(lifted, 10.0, 0, TAU, 16, BODY_EDGE, 2.0)
+		return
+	draw_circle(pos, 8.0, GLOB)
+	draw_arc(pos, 8.0, 0, TAU, 16, Color(GLOB.darkened(0.5), 0.9), 2.0)
 
 
 ## Stunned: a Support-blue ring with three dots circling it.

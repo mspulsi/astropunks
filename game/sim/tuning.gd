@@ -47,12 +47,26 @@ const REVIVE := {"range": 70.0, "time": 3.0, "health_fraction": 0.4, "bleed_out"
 ## armor (optional): while intact the enemy takes only damage_taken of any
 ## damage. A Support/Tank stun shot breaks it for break seconds, when it takes
 ## full damage: the window for the Damagers to blast.
+## attack (ticket 29): enemies shoot instead of hurting by touch. An enemy
+## closes to keep_distance, and once its target is within reach (with a clear
+## line) it winds up for windup seconds (visible, so it can be dodged), then fires;
+## it can fire again interval seconds after that.
+##   "spit": a glob flying straight at speed toward where the target is, ending
+##           after reach + 40 units, at Solid Barriers or the map's edge, or on a hit.
+##   "lob":  a shot arcing over everything for flight seconds to where the target
+##           stood (no farther than reach), hurting every standing player within
+##           splash of that spot.
+## First numbers, not yet playtested.
 const ENEMIES := {
-	"grunt": {"max_health": 100.0, "speed": 120.0, "radius": 14.0, "contact_damage": 10.0, "attack_interval": 1.0},
+	"grunt": {"max_health": 100.0, "speed": 120.0, "radius": 14.0,
+		"attack": {"kind": "spit", "reach": 160.0, "keep_distance": 100.0, "windup": 0.45, "interval": 1.6,
+			"speed": 320.0, "projectile_radius": 8.0, "damage": 10.0}},
 	# First numbers (ticket 13), not yet playtested. Slower, bigger and
 	# harder-hitting than a grunt; about 25 blasts to kill with its armor on, 5 with it broken.
-	"armored": {"max_health": 300.0, "speed": 90.0, "radius": 20.0, "contact_damage": 15.0, "attack_interval": 1.0,
-		"armor": {"damage_taken": 0.2, "break": 4.0}},
+	"armored": {"max_health": 300.0, "speed": 90.0, "radius": 20.0,
+		"armor": {"damage_taken": 0.2, "break": 4.0},
+		"attack": {"kind": "lob", "reach": 300.0, "keep_distance": 180.0, "windup": 0.6, "interval": 2.6,
+			"flight": 0.9, "splash": 55.0, "damage": 20.0}},
 }
 
 ## Level definitions. waves: grunts (and armored enemies) per wave for a Party

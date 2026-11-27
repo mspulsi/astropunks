@@ -23,7 +23,9 @@ extends RefCounted
 ##              health, max_health, downed, ability_cooldown,
 ##              buffed (standing in a heal zone), bleed_left (seconds, 0 unless
 ##              Downed), revive_progress (0..1), out (bled out: Downed for good)}]
-##   enemies: [{id, kind, position, health, max_health, stunned,
+##   projectiles: [{id, kind: "glob" | "lob", position, to (lob: landing spot),
+##                  progress (lob: 0..1 of its flight), splash (lob)}]
+##   enemies: [{id, kind, position, health, max_health, stunned, winding (about to fire),
 ##              armor: "none" | "intact" | "broken", armor_back_in (seconds, 0 unless broken)}]
 ##   zones:   [{id, player, position, radius, time_left}]   heal zones on the ground
 ##   level:   {phase: "fight" | "breather" | "done", wave, waves, breather_left,
@@ -33,6 +35,10 @@ extends RefCounted
 ##            {type: "blast", player, position, radius}
 ##            {type: "stun_shot", player, from, direction, range, angle (degrees), hits: [enemy ids]}
 ##            {type: "heal_zone", player, position, radius, duration}
+##            {type: "enemy_fire", enemy, kind, from, to}
+##            {type: "player_hit", player, position}
+##            {type: "splash", position, radius}
+##            {type: "fizzle", position}          a glob ended without hitting anyone
 ##            {type: "killed", enemy, position}
 ##            {type: "downed", player}
 ##            {type: "revived", player}
@@ -63,6 +69,8 @@ var _tick := 0
 var _players: Array[PlayerState] = []
 var _enemies: Array[EnemyState] = []
 var _next_enemy_id := 1
+var _projectiles: Array[Dictionary] = []
+var _next_projectile_id := 1
 var _zones: Array[Dictionary] = []  # {id, player, position, radius, time_left}
 var _next_zone_id := 1
 var _events: Array[Dictionary] = []
@@ -157,6 +165,7 @@ func step() -> void:
 			_enemies.remove_at(i)
 	for e in _enemies:
 		_update_enemy(e)
+	_update_projectiles()
 	_update_level()
 
 
@@ -174,13 +183,19 @@ func snapshot() -> Dictionary:
 		enemies.append({
 			"id": e.id, "kind": e.kind, "position": e.position,
 			"health": e.health, "max_health": e.max_health, "stunned": e.stun_left > 0.0,
-			"armor": e.armor_state(), "armor_back_in": e.armor_broken_left,
+			"armor": e.armor_state(), "armor_back_in": e.armor_broken_left, "winding": e.windup_left > 0.0,
 		})
+	var projectiles := []
+	for q in _projectiles:
+		var shown := {"id": q["id"], "kind": q["kind"], "position": q["position"]}
+		if q["kind"] == "lob":
+			shown.merge({"to": q["to"], "progress": 1.0 - q["time_left"] / q["flight"], "splash": q["splash"]})
+		projectiles.append(shown)
 	var level := {
 		"phase": _phase, "wave": _wave, "waves": _waves().size(),
 		"breather_left": _breather_left, "outcome": _outcome, "time": _tick * DT,
 	}
-	return {"tick": _tick, "players": players, "enemies": enemies, "zones": _zones.duplicate(true),
+	return {"tick": _tick, "players": players, "enemies": enemies, "projectiles": projectiles, "zones": _zones.duplicate(true),
 		"level": level, "events": _events.duplicate(true)}
 
 
@@ -365,28 +380,114 @@ func _damage(p: PlayerState, base: float) -> float:
 
 
 ## Enemy behavior (grunts and armored alike): walk toward the nearest living
-## player, stop at contact, and hit on contact once per attack interval.
-## Broken armor comes back when its timer runs out, stunned or not.
+## player until keep_distance, and once it is within reach with a clear line,
+## wind up and fire (ticket 29). Standing still while winding up. A stun
+## cancels a wind-up. Broken armor comes back when its timer runs out, stunned or not.
 func _update_enemy(e: EnemyState) -> void:
 	e.attack_cooldown = _tick_down(e.attack_cooldown)
 	e.armor_broken_left = _tick_down(e.armor_broken_left)
 	if e.stun_left > 0.0:
 		e.stun_left = _tick_down(e.stun_left)
+		e.windup_left = 0.0
 		return
 	var target := _nearest_living_player(e.position)
 	if target == null:
+		e.windup_left = 0.0
 		return
-	var reach := e.radius + Tuning.PLAYER_RADIUS
+	var a: Dictionary = e.attack
+	if e.windup_left > 0.0:
+		e.windup_left = _tick_down(e.windup_left)
+		if e.windup_left == 0.0:
+			e.attack_cooldown = a["interval"]
+			if _clear_line(e.position, target.position):
+				_enemy_fire(e, target)
+		return
 	var to_target := target.position - e.position
-	var gap := to_target.length() - reach
+	var stop: float = maxf(a["keep_distance"], e.radius + Tuning.PLAYER_RADIUS)
+	var gap := to_target.length() - stop
 	if gap > 0.0:
 		e.position = _move_body(e.position + to_target.normalized() * minf(e.speed * DT, gap), e.radius)
-	if e.position.distance_to(target.position) <= reach + 0.01 and e.attack_cooldown == 0.0:
-		e.attack_cooldown = e.attack_interval
-		target.health = maxf(target.health - e.contact_damage, 0.0)
-		if target.is_downed():
-			_down(target)
-			_events.append({"type": "downed", "player": target.id})
+	if e.attack_cooldown == 0.0 and e.position.distance_to(target.position) <= a["reach"] \
+			and _clear_line(e.position, target.position):
+		e.windup_left = a["windup"]
+
+
+func _enemy_fire(e: EnemyState, target: PlayerState) -> void:
+	var a: Dictionary = e.attack
+	var dir := e.position.direction_to(target.position)
+	if dir == Vector2.ZERO:
+		dir = Vector2.RIGHT
+	var q := {"id": _next_projectile_id, "kind": "glob", "enemy": e.id, "damage": a["damage"]}
+	_next_projectile_id += 1
+	match a["kind"]:
+		"spit":
+			q.merge({"position": e.position + dir * e.radius, "velocity": dir * a["speed"],
+				"radius": a["projectile_radius"], "range_left": a["reach"] + 40.0})
+		"lob":
+			var to := e.position + (target.position - e.position).limit_length(a["reach"])
+			q.merge({"kind": "lob", "from": e.position, "to": to, "position": e.position,
+				"flight": a["flight"], "time_left": a["flight"], "splash": a["splash"]}, true)
+	_projectiles.append(q)
+	_events.append({"type": "enemy_fire", "enemy": e.id, "kind": q["kind"], "from": e.position,
+		"to": q.get("to", q["position"] + dir * q.get("range_left", 0.0))})
+
+
+## Globs fly straight, hit the first standing player they touch, and end at
+## Solid Barriers, the map's edge or the end of their reach (passing over Gap,
+## Cover and Downed players). Lobs fly over everything and splash where they land.
+func _update_projectiles() -> void:
+	var done: Array[Dictionary] = []
+	for q in _projectiles:
+		if q["kind"] == "lob":
+			q["time_left"] = _tick_down(q["time_left"])
+			var t: float = 1.0 - q["time_left"] / q["flight"]
+			q["position"] = (q["from"] as Vector2).lerp(q["to"], t)
+			if q["time_left"] == 0.0:
+				for p in _players:
+					if not p.is_downed() and p.position.distance_to(q["to"]) <= q["splash"] + Tuning.PLAYER_RADIUS:
+						_hurt_player(p, q["damage"])
+				_events.append({"type": "splash", "position": q["to"], "radius": q["splash"]})
+				done.append(q)
+			continue
+		var from: Vector2 = q["position"]
+		var step: Vector2 = q["velocity"] * DT
+		var travel := minf(step.length(), q["range_left"])
+		var to := from + step.normalized() * travel
+		# The first thing along the way ends it: a standing player, or rock.
+		var wall := _solid_distance(from, to)
+		var hit: PlayerState = null
+		var hit_at := INF
+		for p in _players:
+			if p.is_downed():
+				continue
+			var c := Geometry2D.get_closest_point_to_segment(p.position, from, to)
+			if c.distance_to(p.position) <= Tuning.PLAYER_RADIUS + q["radius"] and from.distance_to(c) < hit_at:
+				hit = p
+				hit_at = from.distance_to(c)
+		if hit != null and hit_at <= wall:
+			_hurt_player(hit, q["damage"])
+			_events.append({"type": "player_hit", "player": hit.id, "position": from + step.normalized() * hit_at})
+			done.append(q)
+		elif wall != INF:
+			_events.append({"type": "fizzle", "position": from + step.normalized() * wall})
+			done.append(q)
+		else:
+			q["position"] = to
+			q["range_left"] -= travel
+			if q["range_left"] <= _EPSILON:
+				_events.append({"type": "fizzle", "position": to})
+				done.append(q)
+	for q in done:
+		_projectiles.erase(q)
+
+
+func _hurt_player(p: PlayerState, amount: float) -> void:
+	if p.is_downed():
+		return
+	p.health = maxf(p.health - amount, 0.0)
+	if p.is_downed():
+		_down(p)
+		_events.append({"type": "downed", "player": p.id})
 
 
 # --- Level: waves, Breathers, outcome -----------------------------------------
@@ -717,8 +818,8 @@ class EnemyState:
 	var max_health: float
 	var speed: float
 	var radius: float
-	var contact_damage: float
-	var attack_interval: float
+	var attack: Dictionary
+	var windup_left := 0.0  # winding up a shot: fires when this reaches 0
 	var attack_cooldown := 0.0
 	var stun_left := 0.0
 	var armor: Dictionary  # {damage_taken, break}, empty for no armor
@@ -733,8 +834,7 @@ class EnemyState:
 		health = max_health
 		speed = stats["speed"]
 		radius = stats["radius"]
-		contact_damage = stats["contact_damage"]
-		attack_interval = stats["attack_interval"]
+		attack = stats["attack"]
 		armor = stats.get("armor", {})
 
 	## Takes damage, cut down by intact armor.

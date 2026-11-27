@@ -99,7 +99,7 @@ func test_armored_enemy_chases_and_hits_like_a_grunt() -> void:
 	_run(sim, 0.5)
 	check(_enemy(sim, e)["position"].x < 300.0, "it walks toward the player")
 	_run(sim, 4.0)
-	check(sim.snapshot()["players"][0]["health"] < Tuning.ROLES["support_tank"]["max_health"], "and hits on contact")
+	check(sim.snapshot()["players"][0]["health"] < Tuning.ROLES["support_tank"]["max_health"], "and hurts the player")
 
 
 # --- waves ---------------------------------------------------------------------

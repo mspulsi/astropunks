@@ -60,11 +60,11 @@ An iPhone-first, in-person-only co-op action game for a Party of 2-10 players wh
 37. As a player, I want my view centered on my own character, so that I stay oriented.
 38. As a player, I want a left stick to move, so that I control my position precisely.
 39. As a player, I want a right stick to aim and attack, so that I can fight while moving.
-40. As a player, I want one auto-aimed ability button, so that my Role's special move is easy to trigger.
+40. As a player, I want an ability stick that auto-aims on a tap and aims where I drag it, so that my Role's special move is easy to trigger and can be placed with skill.
 41. As a Damager, I want a medium-radius blast, so that I can burst enemies down after armor breaks.
-42. As a Support/Tank, I want high health and a wide armor-break and stun shot, so that I can open enemies for the Damagers.
+42. As a Support/Tank, I want high health, a close-quarters energy blade and a wide armor-breaking, stunning shield pulse, so that I can hold the front and open enemies for the Damagers.
 43. As a Healer/Enhancer, I want a heal or buff zone, so that teammates who stand in it are rewarded.
-44. As a Healer/Enhancer, I want to be fragile, so that protecting me is part of the teamwork.
+44. As a Healer/Enhancer, I want to be fragile, with the longest-reaching but weakest, fastest-firing shot, so that protecting me is part of the teamwork and I can still help from range.
 45. As a player, I want no collision between players, so that nobody gets stuck or blocked by a friend.
 46. As a player, I want no friendly fire, so that teamwork never punishes mistakes.
 47. As a player, I want a limited view of the map, with true line of sight, so that I have to call out and coordinate what I see.
@@ -103,12 +103,14 @@ An iPhone-first, in-person-only co-op action game for a Party of 2-10 players wh
 74. As a player, I want cliffs and structures to block movement, shots and sight, so that I can take cover and get flanked.
 75. As a Party, I want Beacons on the map where we save a Checkpoint and swap Roles, so that we choose when to regroup.
 76. As a Party, I want the Level to end in a boss Area, so that the journey has a climax.
+77. As a player, I want enemies to shoot telegraphed projectiles I can dodge, instead of hurting me by touch, so that Fights test movement and positioning.
+78. As a player, I want harder enemies to move and shoot in different ways (reach, speed, path; dashing, leaping), so that each new enemy asks something new of the Party.
 
 ## Implementation Decisions
 
 - **App shape:** one Godot 4 project exported to iOS, with every screen built in Godot, including splash, sign-in, home, Profile and Loadouts, Lobby and Role select. Swift is used only in small plugins for BLE token exchange and iOS permission prompts (ADR 0003). The course allows any mobile stack.
 - **Game runtime:** one phone is the authoritative Host and runs the game simulation; other phones send input and render state snapshots over ENet on the local network. Apple Multipeer is rejected because of its 8-peer cap versus 10 players.
-- **Game simulation module:** a headless-capable module owns Level state, the map (Areas, Barriers, Beacons), collision, line of sight, enemy waking and path-finding, Roles, enemies, armor, Downed and revive rules, Checkpoints, and Party-size scaling. Its interface takes player input messages and produces state snapshots. It has no dependency on rendering or the network.
+- **Game simulation module:** a headless-capable module owns Level state, the map (Areas, Barriers, Beacons), collision, line of sight, enemy waking and path-finding, Roles and their distinct basic attacks, enemies and their projectiles, armor, Downed and revive rules, Checkpoints, and Party-size scaling. Its interface takes player input messages and produces state snapshots. It has no dependency on rendering or the network.
 - **Lobby and proximity module:** the Host creates a Lobby with a Join Code. Nearby phones appear via BLE discovery and can also join by typing the Join Code. The Host verifies a BLE token either way. Proximity is a convenience guard, not security (ADR 0002). UWB is deferred.
 - **Permissions:** Bluetooth and Local Network permissions are requested in context when the player first taps Host or Join, behind a Godot pre-prompt screen, with a Settings link on denial.
 - **Levels (ADR 0006):** hand-built maps of Areas joined by branching routes and bounded by three kinds of Barrier: Solid (blocks movement, shots and sight), Gap (blocks movement only) and Cover (hides players from enemies; players see out). Enemy groups are placed in Areas, scaled by Party size, and wake on sight or when hit. Nothing forces the Party to stay together. Each player sees with true line of sight; hiding enemies is done on the client and is not anti-cheat. The practice Level stays a single arena with waves.
