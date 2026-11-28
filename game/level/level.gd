@@ -201,6 +201,7 @@ static func _over_world(l: Label) -> void:
 func _process(delta: float) -> void:
 	_controls.blocked_rects.assign([_leave.get_global_rect().grow(8)])
 	_view.aim = _controls.aim_vector()
+	_view.ability_aim = _controls.ability_aim_preview()
 	if _mode == "client":
 		_client_process(delta)
 		return

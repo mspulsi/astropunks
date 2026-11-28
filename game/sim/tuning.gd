@@ -48,8 +48,10 @@ const ABILITIES := {
 	# heal_per_second (up to max health) and deals damage_multiplier times
 	# damage with attacks and abilities. Overlapping zones do not stack.
 	# First numbers (ticket 12), not yet playtested.
+	# throw_range (ticket 31): how far an aimed zone can be thrown; a tap still
+	# drops it at the Healer's feet.
 	"heal_zone": {"radius": 110.0, "duration": 5.0, "heal_per_second": 12.0,
-		"damage_multiplier": 1.5, "cooldown": 10.0},
+		"damage_multiplier": 1.5, "cooldown": 10.0, "throw_range": 250.0},
 }
 
 ## Downed and revive (ticket 14). A standing teammate whose center is within

@@ -63,6 +63,7 @@ const ARMOR_CRACK := Color("ffb347")
 var me := 1
 var arena := Vector2.ZERO
 var aim := Vector2.ZERO  # local aim stick, for the aim guide
+var ability_aim := Vector2.ZERO  # local ability stick while aiming (ticket 31), for the preview
 
 var _prev := {}
 var _curr := {}
@@ -350,6 +351,8 @@ func _draw() -> void:
 		if p["downed"]:
 			_downed(p, pos, r_player, color)
 			continue
+		if p["id"] == me and ability_aim != Vector2.ZERO:
+			_ability_preview(pos, Tuning.ROLES[p["role"]]["ability"], p.get("ability_cooldown", 0.0) > 0.0)
 		if p["id"] == me and aim.length() > Tuning.AIM_DEADZONE:
 			var attack: Dictionary = Tuning.ROLES[p["role"]]["attack"]
 			if attack.has("width_near"):
@@ -485,6 +488,36 @@ func _cone_guide(pos: Vector2, dir: Vector2, reach: float, near: float, far: flo
 	var b := Color(1, 1, 1, 0.03)
 	draw_polygon(PackedVector2Array([start + side * near / 2.0, end + side * far / 2.0, end - side * far / 2.0, start - side * near / 2.0]),
 		PackedColorArray([a, b, b, a]))
+
+
+## Where the aimed ability will land, while its stick is held out: the blast's
+## circle at the aimed spot, the shield bash's cone, or the heal zone's spot.
+## Dimmed while the ability is cooling down (releasing then does nothing).
+func _ability_preview(pos: Vector2, ability: String, cooling: bool) -> void:
+	var dir := ability_aim.normalized()
+	var a := 0.35 if cooling else 1.0
+	match ability:
+		"blast":
+			var b: Dictionary = Tuning.ABILITIES["blast"]
+			var at: Vector2 = pos + dir * b["range"] * ability_aim.length()
+			draw_line(pos, at, Color(1, 1, 1, 0.25 * a), 2.0)
+			draw_circle(at, b["radius"], Color(UI.ROLE_COLORS[0], 0.18 * a))
+			draw_arc(at, b["radius"], 0, TAU, 48, Color(UI.ROLE_COLORS[0], 0.9 * a), 3.0)
+		"stun_shot":
+			var s: Dictionary = Tuning.ABILITIES["stun_shot"]
+			var mid := dir.angle()
+			var half := deg_to_rad(s["angle"]) / 2.0
+			var pts := PackedVector2Array([pos])
+			for i in 17:
+				pts.append(pos + Vector2.from_angle(mid - half + 2.0 * half * i / 16.0) * s["range"])
+			draw_colored_polygon(pts, Color(UI.ROLE_COLORS[1], 0.16 * a))
+			draw_arc(pos, s["range"], mid - half, mid + half, 24, Color(UI.ROLE_COLORS[1], 0.9 * a), 3.0)
+		"heal_zone":
+			var z: Dictionary = Tuning.ABILITIES["heal_zone"]
+			var at: Vector2 = pos + dir * z["throw_range"] * ability_aim.length()
+			draw_line(pos, at, Color(1, 1, 1, 0.25 * a), 2.0)
+			draw_circle(at, z["radius"], Color(UI.ROLE_COLORS[2], 0.16 * a))
+			draw_arc(at, z["radius"], 0, TAU, 48, Color(UI.ROLE_COLORS[2], 0.9 * a), 3.0)
 
 
 ## A short bright streak flying from the shooter to where the shot stopped,

@@ -17,7 +17,8 @@ extends Node
 ## Messages are plain Variants (var_to_bytes without objects, compressed),
 ## so nothing a peer sends can create objects here. Inputs and snapshots are sent
 ## unreliable-ordered (a late one is useless); game flow is sent reliably.
-## Ability presses are counted, so a press survives a lost input packet.
+## Ability presses are counted, so a press survives a lost input packet; every
+## input message also repeats the latest press's aim, so its aim survives too.
 
 signal peer_joined(id: int)
 signal peer_left(id: int)
@@ -49,6 +50,7 @@ var _peers: Array[int] = []
 var _was_connected := false
 var _connect_deadline := 0
 var _presses_sent := 0
+var _press_aim := Vector2.ZERO  # client: the aim of the latest ability press
 var _presses_seen := {}  # peer id -> ability presses already applied
 var _roles := {}  # Host: peer id -> Role key
 var _my_role := "damager"  # client: the Role this player has picked
@@ -144,9 +146,10 @@ func send_end(result: Dictionary) -> void:
 func send_input(input: Dictionary) -> void:
 	if input.get("ability", false):
 		_presses_sent += 1
+		_press_aim = input.get("ability_aim", Vector2.ZERO)
 	var msg := {
 		"t": "in", "move": input.get("move", Vector2.ZERO), "aim": input.get("aim", Vector2.ZERO),
-		"attack": input.get("attack", false), "presses": _presses_sent,
+		"attack": input.get("attack", false), "presses": _presses_sent, "press_aim": _press_aim,
 	}
 	_send(HOST_ID, msg, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
 
@@ -194,7 +197,7 @@ func _handle(from: int, msg: Dictionary) -> void:
 				return
 			var presses: int = msg.get("presses", 0) if msg.get("presses") is int else 0
 			var input := {"move": msg.get("move"), "aim": msg.get("aim"), "attack": msg.get("attack"),
-				"ability": presses > _presses_seen.get(from, 0)}
+				"ability": presses > _presses_seen.get(from, 0), "ability_aim": msg.get("press_aim")}
 			_presses_seen[from] = maxi(presses, _presses_seen.get(from, 0))
 			input_received.emit(from, input)
 		[true, "role"]:

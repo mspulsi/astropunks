@@ -16,6 +16,9 @@ extends RefCounted
 ##   aim: Vector2      right stick; sets facing when past the dead zone
 ##   attack: bool      held: fire the Role's basic attack along the facing
 ##   ability: bool     one press fires the Role's ability once, if ready
+##   ability_aim: Vector2  with a press: where the ability stick pointed (length
+##                     up to 1 = full reach). Zero or missing auto-aims as before.
+##                     An aimed ability fires even with no enemy around.
 ##
 ## Snapshot (plain Variants, safe to send over the network):
 ##   tick: int
@@ -148,6 +151,8 @@ func set_input(player_id: int, input: Dictionary) -> void:
 		p.attacking = input["attack"]
 	if input.get("ability") is bool and input["ability"]:
 		p.ability_pressed = true
+		var aim_at: Variant = input.get("ability_aim")
+		p.ability_aim = (aim_at as Vector2).limit_length(1.0) if aim_at is Vector2 else Vector2.ZERO
 
 
 ## Advances the simulation by one fixed tick (DT seconds).
@@ -300,11 +305,15 @@ func _in_arc(from: Vector2, dir: Vector2, reach: float, angle: float) -> Array[E
 ## With nothing in range it does not fire and the cooldown is not spent.
 func _blast(p: PlayerState) -> void:
 	var a: Dictionary = Tuning.ABILITIES["blast"]
-	var target := _nearest_enemy(p.position, a["range"])
-	if target == null:
-		return
+	var center: Vector2
+	if p.ability_aim != Vector2.ZERO:
+		center = _aimed_spot(p, a["range"])
+	else:
+		var target := _nearest_enemy(p.position, a["range"])
+		if target == null:
+			return
+		center = target.position
 	p.cooldown = a["cooldown"]
-	var center := target.position
 	for e in _enemies:
 		if e.position.distance_to(center) <= a["radius"] + e.radius and _clear_line(center, e.position):
 			e.hurt(_damage(p, a["damage"]))
@@ -317,13 +326,17 @@ func _blast(p: PlayerState) -> void:
 ## With nothing in range it does not fire and the cooldown is not spent.
 func _stun_shot(p: PlayerState) -> void:
 	var a: Dictionary = Tuning.ABILITIES["stun_shot"]
-	var target := _nearest_enemy(p.position, a["range"])
-	if target == null:
-		return
+	var dir: Vector2
+	if p.ability_aim != Vector2.ZERO:
+		dir = p.ability_aim.normalized()
+	else:
+		var target := _nearest_enemy(p.position, a["range"])
+		if target == null:
+			return
+		dir = p.position.direction_to(target.position)
+		if dir == Vector2.ZERO:
+			dir = p.facing
 	p.cooldown = a["cooldown"]
-	var dir := p.position.direction_to(target.position)
-	if dir == Vector2.ZERO:
-		dir = p.facing
 	var hits := []
 	for e in _in_arc(p.position, dir, a["range"], a["angle"]):
 		e.break_armor()  # first, so the stun shot itself lands in full
@@ -384,16 +397,26 @@ func _end_fight() -> void:
 			_revive(p)
 
 
-## Healer/Enhancer ability: a zone on the ground at the Healer's feet. Needs
-## no target, so it always fires when ready. It takes effect from the next step.
+## Healer/Enhancer ability: a zone on the ground at the Healer's feet, or
+## thrown to the aimed spot within throw_range. Needs no target, so it always
+## fires when ready. It takes effect from the next step.
 func _heal_zone(p: PlayerState) -> void:
 	var a: Dictionary = Tuning.ABILITIES["heal_zone"]
 	p.cooldown = a["cooldown"]
-	_zones.append({"id": _next_zone_id, "player": p.id, "position": p.position,
+	var at := _aimed_spot(p, a["throw_range"]) if p.ability_aim != Vector2.ZERO else p.position
+	_zones.append({"id": _next_zone_id, "player": p.id, "position": at,
 		"radius": a["radius"], "time_left": a["duration"]})
 	_next_zone_id += 1
-	_events.append({"type": "heal_zone", "player": p.id, "position": p.position,
+	_events.append({"type": "heal_zone", "player": p.id, "position": at,
 		"radius": a["radius"], "duration": a["duration"]})
+
+
+## Where an aimed ability lands: along the stick's direction, its length times
+## reach out, stopping just short of rock or the map's edge.
+func _aimed_spot(p: PlayerState, reach: float) -> Vector2:
+	var dir := p.ability_aim.normalized()
+	var dist := minf(reach * p.ability_aim.length(), _solid_distance(p.position, p.position + dir * reach) - 6.0)
+	return p.position + dir * maxf(dist, 0.0)
 
 
 ## Ages heal zones, then heals and buffs every standing player inside one.
@@ -826,6 +849,7 @@ class PlayerState:
 	var move := Vector2.ZERO
 	var aim := Vector2.ZERO
 	var ability_pressed := false
+	var ability_aim := Vector2.ZERO  # the stick's aim for the pending press; zero auto-aims
 	var buffed := false
 	var bleed_left := 0.0  # while Downed: time left to be revived
 	var revive_progress := 0.0  # seconds a teammate has spent reviving

@@ -111,6 +111,25 @@ func test_an_ability_press_fires_once_even_when_later_inputs_repeat_it() -> void
 	await _cleanup()
 
 
+func test_an_aimed_press_reaches_the_host_with_its_aim_even_if_its_packet_is_lost() -> void:
+	var p := await _party(1)
+	var host: NetSession = p[0]
+	var client: NetSession = p[1][0]
+	var got := []
+	host.input_received.connect(func(_id: int, input: Dictionary):
+		if input["ability"]:
+			got.append(input.get("ability_aim")))
+	client.send_input({"ability": true, "ability_aim": Vector2(0, -0.8)})
+	check(await _until(func() -> bool: return got.size() >= 1), "the press arrived")
+	check_eq(got[0], Vector2(0, -0.8), "with its aim")
+	# The packet carrying the next press is lost; a later one still says what it was.
+	client._peer.put_packet(NetSession.encode({"t": "in", "move": Vector2.ZERO, "aim": Vector2.ZERO, "attack": false,
+		"presses": 2, "press_aim": Vector2(0.5, 0)}))
+	check(await _until(func() -> bool: return got.size() >= 2), "the second press arrived")
+	check_eq(got[1], Vector2(0.5, 0), "with its aim, from the later packet")
+	await _cleanup()
+
+
 func test_start_sends_the_party_and_then_refuses_late_joiners() -> void:
 	var p := await _party(1)
 	var host: NetSession = p[0]
