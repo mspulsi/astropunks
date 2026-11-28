@@ -342,11 +342,15 @@ func _bot_input() -> Dictionary:
 		return {"move": home, "aim": Vector2.ZERO, "attack": false}
 	var to: Vector2 = nearest["position"] - pos
 	var side := to.orthogonal().normalized()
-	var keep_away := -to.normalized() if to.length() < 220.0 else to.normalized() * 0.3
+	# Each Role fights at its own distance: the Support/Tank closes in to slash.
+	var attack: Dictionary = Tuning.ROLES[_role]["attack"]
+	var reach: float = attack["range"]
+	var keep := reach * 0.6 if attack.get("kind", "shot") == "slash" else minf(220.0, reach * 0.5)
+	var keep_away := -to.normalized() if to.length() < keep else to.normalized() * (0.3 if to.length() < reach else 1.0)
 	return {
-		"move": (side + keep_away).limit_length(1.0),
+		"move": (side * (0.3 if attack.get("kind", "shot") == "slash" else 1.0) + keep_away).limit_length(1.0),
 		"aim": to.normalized(),
-		"attack": to.length() < 430.0,
+		"attack": to.length() < reach - 20.0,
 		"ability": near_count >= 2 or (_role == "support_tank" and to.length() < Tuning.ABILITIES["stun_shot"]["range"])
 			or (_role == "healer_enhancer" and to.length() < 300.0),
 	}

@@ -8,16 +8,32 @@ const MAX_PARTY := 10
 const PLAYER_RADIUS := 16.0
 const AIM_DEADZONE := 0.2  # aim stick magnitude below this keeps the old facing
 
-## attack: the right-stick basic attack, a hitscan shot along the facing.
-## width: the shot hits an enemy whose body comes within width / 2 of the line.
+## attack: the right-stick basic attack, different for each Role (ticket 30)
+## so each is strong in its own way:
+##   a shot (default): hitscan along the facing; it hits the first enemy whose
+##     body comes within width / 2 of the line.
+##   kind "slash": a wave flung out by a sword swing, flying out to range along
+##     the facing and cutting every enemy in its path (it does not stop at the
+##     first). It is a cone: width_near wide at the player, widening to
+##     width_far at its reach, hitting for damage up close and falling off to
+##     damage_far at its reach. Playtest: a wide arc (120 degrees) read as a
+##     windshield wiper, a visible sword looked too long, and a straight 80-wide
+##     wave reached too far at full strength.
+## Damager: mid range, steady. Support/Tank: short reach, hits every enemy in
+## front, more per hit. Healer/Enhancer: longest reach, fastest fire, least per hit.
+## Roughly even damage per second in each Role's best situation. First numbers
+## for the slash and the Healer's bolt, not yet playtested. Intervals act in
+## whole simulation ticks (1/30 s), so keep them multiples of 1/30 (0.12 would
+## really be 0.133).
 const ROLES := {
 	"damager": {"max_health": 100.0, "speed": 220.0, "ability": "blast",
 		"attack": {"damage": 20.0, "interval": 0.25, "range": 450.0, "width": 36.0}},
 	"support_tank": {"max_health": 200.0, "speed": 190.0, "ability": "stun_shot",
-		"attack": {"damage": 12.0, "interval": 0.3, "range": 350.0, "width": 36.0}},
+		"attack": {"kind": "slash", "damage": 32.0, "damage_far": 12.0, "interval": 0.4, "range": 170.0,
+			"width_near": 40.0, "width_far": 120.0}},
 	# Fragile on purpose (spec story 44): protecting the Healer is teamwork.
 	"healer_enhancer": {"max_health": 70.0, "speed": 230.0, "ability": "heal_zone",
-		"attack": {"damage": 8.0, "interval": 0.3, "range": 400.0, "width": 36.0}},
+		"attack": {"damage": 5.0, "interval": 0.1, "range": 600.0, "width": 30.0}},
 }
 
 const ABILITIES := {

@@ -25,6 +25,9 @@ const WINDUP := Color("ffd54a")
 const GLOB := Color("d4f046")
 const LOB_SHOT := Color("ff9a3c")
 const DANGER := Color("ff4d4d")
+## Role attacks (ticket 30): the Support/Tank's slash wave glows like an energy blade.
+const BLADE := Color("dff4ff")
+const HEALER_BOLT := Color("c9ffd9")
 ## Terrain, in the futuristic-space direction (ticket 16). Flat shapes for
 ## now: violet-gray rock, teal water with a bright shore, blue-green alien
 ## plants drawn over the players inside them. Lightened from a near-black
@@ -73,6 +76,7 @@ var _covers: Array[PackedVector2Array] = []
 var _leaves: Array[Vector3] = []  # x, y, radius of the leaf blobs drawn on Cover
 var _areas: Array[Dictionary] = []  # {polygon, style, closed (outline), details: [Vector3], tiles: [Rect2], rings: {center, radii}}
 var _stars: Array[Vector3] = []  # x, y, size
+var _swing_way := {}  # player id -> 1 or -1, the side their last slash was swung from
 
 
 ## The Level's map (Simulation.map_of), or {} for a plain arena. Sets the
@@ -168,7 +172,15 @@ func push_snapshot(snapshot: Dictionary) -> void:
 			"shot":
 				var travel: float = (ev["from"] as Vector2).distance_to(ev["to"]) / TRACER_SPEED
 				_effects.append({"type": "shot", "from": ev["from"], "to": ev["to"], "hit": ev.get("hit", -1) != -1,
-					"travel": travel, "age": 0.0, "life": travel + SPARK_LIFE})
+					"travel": travel, "age": 0.0, "life": travel + SPARK_LIFE,
+					"healer": _role_of(snapshot, ev["player"]) == "healer_enhancer"})
+			"slash":
+				# Swings alternate sides, so the waves tilt back and forth.
+				var way: float = -_swing_way.get(ev["player"], -1.0)
+				_swing_way[ev["player"]] = way
+				_effects.append({"type": "slash", "from": ev["from"], "direction": ev["direction"], "way": way,
+					"range": ev["range"], "width_near": ev["width_near"], "width_far": ev["width_far"],
+					"shown": ev.get("shown", ev["range"]), "age": 0.0, "life": 0.26})
 			"blast":
 				_effects.append({"type": "blast", "at": ev["position"], "radius": ev["radius"], "age": 0.0, "life": 0.35})
 			"killed":
@@ -184,6 +196,13 @@ func push_snapshot(snapshot: Dictionary) -> void:
 			"stun_shot":
 				_effects.append({"type": "stun_shot", "from": ev["from"], "direction": ev["direction"],
 					"range": ev["range"], "angle": deg_to_rad(ev["angle"]), "age": 0.0, "life": 0.3})
+
+
+static func _role_of(snapshot: Dictionary, id: int) -> String:
+	for p: Dictionary in snapshot["players"]:
+		if p["id"] == id:
+			return p["role"]
+	return ""
 
 
 ## Fraction of the way from the previous to the current snapshot (0..1).
@@ -268,17 +287,22 @@ func _draw() -> void:
 		var t: float = e["age"] / e["life"]
 		match e["type"]:
 			"stun_shot":
-				# A wedge that sweeps out to its full reach, then fades.
+				# A shield bash: a curved shield face driven out to the cone's
+				# reach, a faint wake behind it, then a fade.
 				var c := UI.ROLE_COLORS[1]
 				var origin: Vector2 = e["from"]
-				var reach: float = e["range"] * minf(t * 4.0, 1.0)
+				var reach: float = e["range"] * (1.0 - pow(1.0 - minf(t * 2.5, 1.0), 3.0))
 				var mid: float = (e["direction"] as Vector2).angle()
 				var half: float = e["angle"] / 2.0
 				var pts := PackedVector2Array([origin])
 				for i in 25:
 					pts.append(origin + Vector2.from_angle(mid - half + 2.0 * half * i / 24.0) * reach)
-				draw_colored_polygon(pts, Color(c, 0.3 * (1.0 - t)))
-				draw_arc(origin, reach, mid - half, mid + half, 24, Color(c, 0.9 * (1.0 - t)), 3.0)
+				draw_colored_polygon(pts, Color(c, 0.18 * (1.0 - t)))
+				draw_arc(origin, reach, mid - half, mid + half, 24, Color(c, 0.95 * (1.0 - t)), 12.0)
+				draw_arc(origin, reach, mid - half * 0.8, mid + half * 0.8, 24, Color(1, 1, 1, 0.85 * (1.0 - t)), 3.0)
+				draw_arc(origin, reach - 9.0, mid - half * 0.6, mid + half * 0.6, 24, Color(c.lightened(0.4), 0.7 * (1.0 - t)), 2.0)
+			"slash":
+				_slash_wave(e, t)
 			"heal_zone":
 				# A ring that ripples out to the zone's edge as it lands.
 				draw_arc(e["at"], e["radius"] * (0.3 + 0.7 * t), 0, TAU, 48, Color(UI.ROLE_COLORS[2], 1.0 - t), 5.0)
@@ -327,7 +351,11 @@ func _draw() -> void:
 			_downed(p, pos, r_player, color)
 			continue
 		if p["id"] == me and aim.length() > Tuning.AIM_DEADZONE:
-			_aim_guide(pos, aim.normalized(), Tuning.ROLES[p["role"]]["attack"].get("width", 4.0))
+			var attack: Dictionary = Tuning.ROLES[p["role"]]["attack"]
+			if attack.has("width_near"):
+				_cone_guide(pos, aim.normalized(), attack["range"], attack["width_near"], attack["width_far"])
+			else:
+				_aim_guide(pos, aim.normalized(), attack.get("width", 4.0))
 		var f: Vector2 = p["facing"]
 		var tip := pos + f * (r_player + 9)
 		draw_colored_polygon(PackedVector2Array([tip, pos + f.rotated(2.4) * r_player, pos + f.rotated(-2.4) * r_player]), color.lightened(0.3))
@@ -407,8 +435,60 @@ func _aim_guide(pos: Vector2, dir: Vector2, width: float) -> void:
 		PackedColorArray([near, far, far, near]))
 
 
+## The Support/Tank's slash: a crescent wave flung out by a sword swing (no
+## sword drawn). It flies from the player to its reach, bulging forward with
+## thin trailing tips, tilted a little toward the side the swing came from
+## (way alternates), with two fainter echoes behind it. It widens as it flies
+## (the attack is a cone) and dims as it weakens, fading out at the end.
+func _slash_wave(e: Dictionary, t: float) -> void:
+	var origin: Vector2 = e["from"]
+	var dir: Vector2 = (e["direction"] as Vector2).rotated(0.18 * e.get("way", 1.0))
+	var side := dir.orthogonal()
+	var reach: float = e.get("shown", e["range"])
+	var flight := minf(t / 0.65, 1.0)
+	var d := Tuning.PLAYER_RADIUS + 4.0 + (reach - Tuning.PLAYER_RADIUS - 4.0) * (1.0 - pow(1.0 - flight, 2.0))
+	var k: float = clampf(d / e["range"], 0.0, 1.0)
+	var width: float = lerpf(e["width_near"], e["width_far"], k)
+	var alpha := (1.0 if t < 0.65 else (1.0 - t) / 0.35) * lerpf(1.0, 0.55, k)
+	for echo in [2, 1, 0]:
+		var back: float = echo * 16.0
+		if d - back < Tuning.PLAYER_RADIUS:
+			continue
+		var a: float = alpha * (1.0 if echo == 0 else 0.35 / echo)
+		_crescent(origin + (e["direction"] as Vector2) * (d - back), dir, side, width, 1.0 + 0.8 * float(echo == 0), Color(UI.ROLE_COLORS[1].lightened(0.2), 0.55 * a))
+		if echo == 0:
+			_crescent(origin + (e["direction"] as Vector2) * d, dir, side, width * 0.9, 0.55, Color(BLADE, a))
+
+
+## A crescent centered at center, bowed toward dir: thickest in the middle,
+## tapering to points at its two tips. thick scales its thickness.
+func _crescent(center: Vector2, dir: Vector2, side: Vector2, width: float, thick: float, color: Color) -> void:
+	var outer := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for i in 17:
+		var k := -1.0 + 2.0 * i / 16.0
+		var lateral := side * (k * width / 2.0)
+		var bow := (1.0 - k * k) * 16.0
+		outer.append(center + dir * bow + lateral)
+		inner.append(center + dir * (bow - (1.0 - k * k) * 12.0 * thick - 0.5) + lateral)
+	inner.reverse()
+	outer.append_array(inner)
+	draw_colored_polygon(outer, color)
+
+
+## The Support/Tank's aim guide: the widening cone its slash covers, fading out.
+func _cone_guide(pos: Vector2, dir: Vector2, reach: float, near: float, far: float) -> void:
+	var side := dir.orthogonal()
+	var start := pos + dir * (Tuning.PLAYER_RADIUS + 6.0)
+	var end := pos + dir * reach
+	var a := Color(1, 1, 1, 0.16)
+	var b := Color(1, 1, 1, 0.03)
+	draw_polygon(PackedVector2Array([start + side * near / 2.0, end + side * far / 2.0, end - side * far / 2.0, start - side * near / 2.0]),
+		PackedColorArray([a, b, b, a]))
+
+
 ## A short bright streak flying from the shooter to where the shot stopped,
-## then a small spark if it hit an enemy.
+## then a small spark if it hit an enemy. The Healer's bolts are thinner and green-white.
 func _shot(e: Dictionary) -> void:
 	var from: Vector2 = e["from"]
 	var to: Vector2 = e["to"]
@@ -417,6 +497,10 @@ func _shot(e: Dictionary) -> void:
 		var dir := (to - from) / dist
 		var head := minf(e["age"] * TRACER_SPEED + TRACER_LENGTH * 0.5, dist)
 		var tail := maxf(head - TRACER_LENGTH, 0.0)
+		if e.get("healer", false):
+			draw_line(from + dir * tail, from + dir * head, Color(UI.ROLE_COLORS[2], 0.35), 5.0)
+			draw_line(from + dir * tail, from + dir * head, HEALER_BOLT, 2.0)
+			return
 		draw_line(from + dir * tail, from + dir * head, Color(1, 0.9, 0.6, 0.35), 7.0)
 		draw_line(from + dir * tail, from + dir * head, Color(1, 0.97, 0.85), 3.0)
 	elif e["hit"]:

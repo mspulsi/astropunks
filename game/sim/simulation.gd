@@ -32,6 +32,8 @@ extends RefCounted
 ##             outcome: "" | "won" | "failed", time}
 ##   events:  things that happened during the latest step:
 ##            {type: "shot", player, from, to, width, hit (enemy id or -1)}
+##            {type: "slash", player, from, direction, range, width_near, width_far,
+##             shown (how far it flies before rock, for drawing), hits: [enemy ids]}
 ##            {type: "blast", player, position, radius}
 ##            {type: "stun_shot", player, from, direction, range, angle (degrees), hits: [enemy ids]}
 ##            {type: "heal_zone", player, position, radius, duration}
@@ -214,7 +216,10 @@ func _update_player(p: PlayerState) -> void:
 	elif p.move.length() > Tuning.AIM_DEADZONE:
 		p.facing = p.move.normalized()
 	if p.attacking and p.attack_cooldown == 0.0:
-		_shoot(p)
+		if p.attack.get("kind", "shot") == "slash":
+			_slash(p)
+		else:
+			_shoot(p)
 	if pressed and p.cooldown == 0.0:
 		match p.ability:
 			"blast":
@@ -249,6 +254,46 @@ func _shoot(p: PlayerState) -> void:
 	})
 
 
+## Support/Tank basic attack: a wave flung out by a sword swing along the
+## facing, a cone widening from width_near to width_far, cutting every enemy
+## whose body it passes over out to its range (not through Solid Barriers),
+## hardest close in. It is thrown whether or not anything is there.
+func _slash(p: PlayerState) -> void:
+	var a: Dictionary = p.attack
+	p.attack_cooldown = a["interval"]
+	var hits := []
+	for e in _enemies:
+		var to := e.position - p.position
+		var along := to.dot(p.facing)
+		if along < -e.radius or along > a["range"] + e.radius:
+			continue
+		var k := clampf(along / a["range"], 0.0, 1.0)
+		var width: float = lerpf(a["width_near"], a["width_far"], k)
+		if absf(to.cross(p.facing)) <= width / 2.0 + e.radius and _clear_line(p.position, e.position):
+			e.hurt(_damage(p, lerpf(a["damage"], a["damage_far"], k)))
+			hits.append(e.id)
+	_events.append({"type": "slash", "player": p.id, "from": p.position, "direction": p.facing,
+		"range": a["range"], "width_near": a["width_near"], "width_far": a["width_far"], "hits": hits,
+		"shown": minf(a["range"], _solid_distance(p.position, p.position + p.facing * a["range"]))})
+
+
+## Enemies in an arc (angle in degrees) around dir, out to reach, counting
+## their bodies, with no Solid Barrier in between. Touching enemies always count.
+func _in_arc(from: Vector2, dir: Vector2, reach: float, angle: float) -> Array[EnemyState]:
+	var half := deg_to_rad(angle) / 2.0
+	var out: Array[EnemyState] = []
+	for e in _enemies:
+		var to := e.position - from
+		var dist := to.length()
+		if dist > reach + e.radius:
+			continue
+		var slack := asin(minf(e.radius / dist, 1.0)) if dist > 0.0 else PI
+		var inside := dist <= e.radius + Tuning.PLAYER_RADIUS or absf(dir.angle_to(to)) <= half + slack
+		if inside and _clear_line(from, e.position):
+			out.append(e)
+	return out
+
+
 ## Damager ability: auto-aimed at the nearest enemy in range and in sight,
 ## damages every enemy within the radius that is not behind a Solid Barrier
 ## from the blast. Enemies only, so there is no friendly fire.
@@ -279,21 +324,12 @@ func _stun_shot(p: PlayerState) -> void:
 	var dir := p.position.direction_to(target.position)
 	if dir == Vector2.ZERO:
 		dir = p.facing
-	var half := deg_to_rad(a["angle"]) / 2.0
 	var hits := []
-	for e in _enemies:
-		var to := e.position - p.position
-		var dist := to.length()
-		if dist > a["range"] + e.radius:
-			continue
-		# Inside the cone, counting the enemy's body; touching enemies always count.
-		var slack := asin(minf(e.radius / dist, 1.0)) if dist > 0.0 else PI
-		var in_cone := dist <= e.radius + Tuning.PLAYER_RADIUS or absf(dir.angle_to(to)) <= half + slack
-		if in_cone and _clear_line(p.position, e.position):
-			e.break_armor()  # first, so the stun shot itself lands in full
-			e.hurt(_damage(p, a["damage"]))
-			e.stun_left = maxf(e.stun_left, a["stun"])
-			hits.append(e.id)
+	for e in _in_arc(p.position, dir, a["range"], a["angle"]):
+		e.break_armor()  # first, so the stun shot itself lands in full
+		e.hurt(_damage(p, a["damage"]))
+		e.stun_left = maxf(e.stun_left, a["stun"])
+		hits.append(e.id)
 	_events.append({
 		"type": "stun_shot", "player": p.id, "from": p.position, "direction": dir,
 		"range": a["range"], "angle": a["angle"], "hits": hits,

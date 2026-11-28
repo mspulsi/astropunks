@@ -258,3 +258,125 @@ func test_heal_zone_has_a_cooldown() -> void:
 	_run(sim, ZONE["cooldown"])
 	_fire(sim)
 	check_eq(sim.snapshot()["zones"].size(), 1, "after the cooldown it fires again")
+
+
+# --- a different basic attack for each Role (ticket 30) -----------------------
+
+const SLASH: Dictionary = Tuning.ROLES["support_tank"]["attack"]
+const BOLT: Dictionary = Tuning.ROLES["healer_enhancer"]["attack"]
+
+
+func _slash_events(sim: Simulation) -> Array:
+	return sim.snapshot()["events"].filter(func(e: Dictionary) -> bool: return e["type"] == "slash")
+
+
+## How wide the Tank's slash is, and how hard it hits, a given distance out.
+func _slash_width_at(along: float) -> float:
+	return lerpf(SLASH["width_near"], SLASH["width_far"], clampf(along / SLASH["range"], 0.0, 1.0))
+
+
+func _slash_damage_at(along: float) -> float:
+	return lerpf(SLASH["damage"], SLASH["damage_far"], clampf(along / SLASH["range"], 0.0, 1.0))
+
+
+func test_the_tank_slash_is_a_cone_that_cuts_every_enemy_in_its_path() -> void:
+	var sim := _tank()
+	var reach: float = SLASH["range"]
+	var ahead := sim.spawn_enemy("grunt", Vector2(60, 0))
+	var behind_it := sim.spawn_enemy("grunt", Vector2(120, 5))  # the wave goes on through the first
+	var far_edge := sim.spawn_enemy("grunt", Vector2(150, -(_slash_width_at(150) / 2.0 + GRUNT["radius"] - 4.0)))
+	var wide := sim.spawn_enemy("grunt", Vector2(100, _slash_width_at(100) / 2.0 + GRUNT["radius"] + 10.0))
+	var behind := sim.spawn_enemy("grunt", Vector2(-60, 0))
+	var beyond := sim.spawn_enemy("grunt", Vector2(reach + GRUNT["radius"] + 15.0, 0))
+	sim.set_input(1, {"aim": Vector2.RIGHT, "attack": true})
+	sim.step()
+	for id in [ahead, behind_it, far_edge]:
+		check(_enemy(sim, id)["health"] < GRUNT["max_health"], "enemy %d in the wave's path is cut" % id)
+	for id in [wide, behind, beyond]:
+		check_eq(_enemy(sim, id)["health"], GRUNT["max_health"], "enemy %d outside it is not" % id)
+	var ev: Array = _slash_events(sim)
+	check_eq(ev.size(), 1, "the slash is reported")
+	check_eq(ev[0]["hits"].size(), 3, "with the enemies it hit")
+	check(SLASH["range"] < Tuning.ROLES["damager"]["attack"]["range"], "shorter reach than the Damager's shot")
+
+
+func test_the_tank_slash_widens_as_it_goes() -> void:
+	var sim := _tank()
+	var side: float = _slash_width_at(30) / 2.0 + GRUNT["radius"] + 6.0  # just outside the wave close in
+	var near_side := sim.spawn_enemy("grunt", Vector2(30, side))
+	var far_side := sim.spawn_enemy("grunt", Vector2(SLASH["range"] - 20.0, side))
+	sim.set_input(1, {"aim": Vector2.RIGHT, "attack": true})
+	sim.step()
+	check_eq(_enemy(sim, near_side)["health"], GRUNT["max_health"], "close in, the wave is narrow and misses")
+	check(_enemy(sim, far_side)["health"] < GRUNT["max_health"], "farther out, the same distance to the side is inside it")
+
+
+func test_the_tank_slash_hits_hardest_close_in() -> void:
+	var sim := _tank()
+	var close := sim.spawn_enemy("grunt", Vector2(30, 0))
+	var far := sim.spawn_enemy("grunt", Vector2(SLASH["range"] - 10.0, 30))
+	sim.set_input(1, {"aim": Vector2.RIGHT, "attack": true})
+	sim.step()
+	var close_cut: float = GRUNT["max_health"] - _enemy(sim, close)["health"]
+	var far_cut: float = GRUNT["max_health"] - _enemy(sim, far)["health"]
+	check_near(close_cut, _slash_damage_at(30.0), "close in: near full damage")
+	check(far_cut < close_cut, "at the end of its reach it does less (%s vs %s)" % [far_cut, close_cut])
+	check(far_cut >= SLASH["damage_far"] - 0.01, "but at least its far damage")
+
+
+func test_the_tank_slash_swings_even_at_nothing_and_repeats_at_its_interval() -> void:
+	var sim := _tank()
+	sim.set_input(1, {"aim": Vector2.RIGHT, "attack": true})
+	var swings := 0
+	for i in roundi(1.0 * Simulation.TICK_RATE):
+		sim.step()
+		swings += _slash_events(sim).size()
+	check_eq(swings, ceili(1.0 / SLASH["interval"]), "one swing per interval while held")
+
+
+func test_the_tank_slash_does_not_cut_through_rock() -> void:
+	var map := {"areas": [{"name": "Field", "style": "open", "points": [Vector2(-1000, -1000), Vector2(1000, -1000), Vector2(1000, 1000), Vector2(-1000, 1000)]}],
+		"barriers": [{"kind": "solid", "points": [Vector2(40, -15), Vector2(55, -15), Vector2(55, 15), Vector2(40, 15)]}]}
+	var sim := Simulation.new([{"id": 1, "role": "support_tank"}], {"map": map})
+	var hidden := sim.spawn_enemy("grunt", Vector2(85, 0))
+	var open := sim.spawn_enemy("grunt", Vector2(70, -38))
+	sim.set_input(1, {"aim": Vector2.RIGHT, "attack": true})
+	sim.step()
+	check_eq(_enemy(sim, hidden)["health"], GRUNT["max_health"], "the grunt behind the rock is not cut")
+	check(_enemy(sim, open)["health"] < GRUNT["max_health"], "the one beside it is")
+
+
+func test_the_tank_slash_is_boosted_by_the_heal_zone_and_cut_by_armor() -> void:
+	var sim := Simulation.new([{"id": 1, "role": "support_tank"}, {"id": 2, "role": "healer_enhancer", "position": Vector2(0, 30)}])
+	sim.set_input(2, {"ability": true})
+	sim.step()
+	var g := sim.spawn_enemy("grunt", Vector2(60, 0))
+	var a := sim.spawn_enemy("armored", Vector2(120, 0))
+	sim.set_input(1, {"aim": Vector2.RIGHT, "attack": true})
+	sim.step()
+	check_near(GRUNT["max_health"] - _enemy(sim, g)["health"], _slash_damage_at(60.0) * ZONE["damage_multiplier"], "boosted in the zone")
+	check_near(Tuning.ENEMIES["armored"]["max_health"] - _enemy(sim, a)["health"],
+		_slash_damage_at(120.0) * ZONE["damage_multiplier"] * Tuning.ENEMIES["armored"]["armor"]["damage_taken"], "and cut by intact armor")
+
+
+func test_the_healer_bolt_reaches_farthest_and_fires_fastest_for_the_least_damage() -> void:
+	for role: String in ["damager", "support_tank"]:
+		var other: Dictionary = Tuning.ROLES[role]["attack"]
+		check(BOLT["range"] > other["range"], "the Healer outranges the %s" % role)
+		check(BOLT["interval"] < other["interval"], "and fires faster")
+		check(BOLT["damage"] < other["damage"], "for less damage per hit")
+	var sim := _healer()
+	var near_end := sim.spawn_enemy("grunt", Vector2(BOLT["range"] - 20.0, 0))
+	sim.set_input(1, {"aim": Vector2.RIGHT, "attack": true})
+	sim.step()
+	check_eq(_enemy(sim, near_end)["health"], GRUNT["max_health"] - BOLT["damage"], "a bolt lands near the end of its range")
+	var shots := 1
+	for i in roundi(1.0 * Simulation.TICK_RATE) - 1:
+		sim.step()
+		shots += sim.snapshot()["events"].filter(func(e: Dictionary) -> bool: return e["type"] == "shot").size()
+	check_eq(shots, ceili(1.0 / BOLT["interval"]), "one bolt per interval while held")
+	var far := _healer()
+	var out_of_reach := far.spawn_enemy("grunt", Vector2(BOLT["range"] + GRUNT["radius"] + 20.0, 0))
+	far.set_input(1, {"aim": Vector2.RIGHT, "attack": true})
+	far.step()
+	check_eq(_enemy(far, out_of_reach)["health"], GRUNT["max_health"], "nothing beyond its range")
