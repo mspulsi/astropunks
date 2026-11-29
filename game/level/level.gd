@@ -61,6 +61,7 @@ var _running := false
 var _ended := false
 var _acc := 0.0
 var _kills := 0
+var _swap_button: Button
 var _deciding := false  # the Level failed: waiting on retry or quit (ticket 26)
 
 
@@ -88,6 +89,7 @@ func build() -> void:
 	match _mode:
 		"host":
 			Net.input_received.connect(_on_net_input)
+			Net.role_requested.connect(_on_role_requested)
 			Net.player_lost.connect(_on_player_lost)
 			Net.player_rejoined.connect(_on_player_rejoined)
 		"client":
@@ -106,7 +108,7 @@ func build() -> void:
 		_view.push_snapshot(Simulation.new(_party, _def).snapshot())
 
 	_controls = TouchControls.new()
-	_controls.ability_enabled = Tuning.ROLES[_role]["ability"] != ""
+	_controls.ability_enabled = Tuning.ROLES[_role]["ability"] != ""  # (also set by _apply_role)
 	_controls.ability_label = ABILITY_LABELS.get(Tuning.ROLES[_role]["ability"], "")
 	_controls.ability_color = UI.ROLE_COLORS[WorldView.ROLE_INDEX.get(_role, 0)]
 	add_child(_controls)
@@ -161,6 +163,19 @@ func _build_hud() -> void:
 	_leave.text = "Leave"
 	_leave.pressed.connect(_on_leave)
 	bar.add_child(_leave)
+
+	# Change Role (ticket 15): shown while standing at a Beacon in a quiet moment.
+	_swap_button = Button.new()
+	_swap_button.text = "Change Role"
+	_swap_button.visible = false
+	_swap_button.custom_minimum_size = Vector2(180, 52)
+	_swap_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_swap_button.offset_top = -80
+	_swap_button.offset_bottom = -28
+	_swap_button.offset_left = -90
+	_swap_button.offset_right = 90
+	_swap_button.pressed.connect(_open_role_picker)
+	add_child(_swap_button)
 
 	_big = label("", false, 64)
 	_big.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -232,6 +247,8 @@ static func _over_world(l: Label) -> void:
 
 func _process(delta: float) -> void:
 	var blocked: Array[Rect2] = [_leave.get_global_rect().grow(8)]
+	if _swap_button.visible:
+		blocked.append(_swap_button.get_global_rect().grow(8))
 	if _panel.visible and _panel_buttons.get_child_count() > 0:
 		blocked.append(_panel.get_global_rect().grow(8))
 	_controls.blocked_rects.assign(blocked)
@@ -553,6 +570,10 @@ func _bot_input() -> Dictionary:
 func _on_snapshot(snap: Dictionary) -> void:
 	_latest = snap
 	for ev: Dictionary in snap["events"]:
+		if ev["type"] == "role_changed":
+			for p: Dictionary in _party:
+				if p["id"] == ev["player"]:
+					p["role"] = ev["role"]  # a retry keeps the new Role
 		if ev["type"] == "killed":
 			_kills += 1
 		elif ev["type"] == "checkpoint":
@@ -562,6 +583,9 @@ func _on_snapshot(snap: Dictionary) -> void:
 		if p["id"] == _me:
 			me = p
 	_health.value = 100.0 * me["health"] / me["max_health"]
+	if me["role"] != _role:
+		_apply_role(me["role"])
+	_swap_button.visible = _can_swap(snap, me) and not _notice
 	_health_text.text = "%s   %d / %d" % [_role.capitalize().replace(" ", "/"), me["health"], me["max_health"]]
 	var ability: String = Tuning.ROLES[_role]["ability"]
 	if ability != "":
@@ -613,6 +637,58 @@ func _on_snapshot(snap: Dictionary) -> void:
 			_finish(result)
 		else:
 			_offer_retry(result)
+
+
+# --- Role swap at Beacons (ticket 15) ----------------------------------------------
+
+## Standing at the secured Beacon (the Checkpoint's), not Downed, with no enemy
+## awake (the Simulation checks the same).
+func _can_swap(snap: Dictionary, me: Dictionary) -> bool:
+	if me["downed"] or snap["level"]["phase"] == "fight" or _ended or _deciding:
+		return false
+	return snap.get("beacons", []).any(func(b: Dictionary) -> bool:
+		return b.get("active", false) and (me["position"] as Vector2).distance_to(b["position"]) <= Tuning.BEACON["radius"])
+
+
+func _open_role_picker() -> void:
+	var lines := []
+	for p: Dictionary in _latest.get("players", []):
+		var who: String = "You" if p["id"] == _me else _name_of(p["id"])
+		lines.append("%s: %s" % [who, Store.ROLES[maxi(Store.ROLE_KEYS.find(p["role"]), 0)]])
+	var choices := []
+	for i in Store.ROLE_KEYS.size():
+		var key: String = Store.ROLE_KEYS[i]
+		if key != _role:
+			choices.append([Store.ROLES[i], func():
+				_clear_notice()
+				_request_role(key)])
+	choices.append(["Close", _clear_notice])
+	_ask("Change Role", "\n".join(lines), choices)
+
+
+func _request_role(role: String) -> void:
+	if _mode == "client":
+		Net.request_role(role)
+	else:
+		_sim.set_input(_me, {"role": role})
+
+
+func _on_role_requested(id: int, role: String) -> void:
+	if _sim != null:
+		_sim.set_input(id, {"role": role})
+
+
+## This player's Role changed: the controls, colors and HUD follow.
+func _apply_role(role: String) -> void:
+	_role = role
+	var ability: String = Tuning.ROLES[role]["ability"]
+	_controls.ability_enabled = ability != ""
+	_controls.ability_label = ABILITY_LABELS.get(ability, "")
+	_controls.ability_color = UI.ROLE_COLORS[WorldView.ROLE_INDEX.get(role, 0)]
+	var fill := UI.flat(UI.ROLE_COLORS[WorldView.ROLE_INDEX.get(role, 0)])
+	fill.set_content_margin_all(0)
+	_health.add_theme_stylebox_override("fill", fill)
+	_show_banner("You're now %s" % Store.ROLES[maxi(Store.ROLE_KEYS.find(role), 0)])
 
 
 # --- failing and retrying from a Checkpoint (ticket 26) ---------------------------
@@ -730,6 +806,7 @@ func _close_net() -> void:
 	var links := [[Net.input_received, _on_net_input], [Net.player_lost, _on_player_lost],
 		[Net.player_rejoined, _on_player_rejoined], [Net.party_state_changed, _on_party_state],
 		[Net.level_failed, _on_level_failed], [Net.level_restarted, _on_level_restarted],
+		[Net.role_requested, _on_role_requested],
 		[Net.snapshot_received, _on_net_snapshot], [Net.ended, _finish], [Net.host_lost, _on_host_lost]]
 	for link in links:
 		if (link[0] as Signal).is_connected(link[1]):

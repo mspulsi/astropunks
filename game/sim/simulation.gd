@@ -16,6 +16,9 @@ extends RefCounted
 ##   aim: Vector2      right stick; sets facing when past the dead zone
 ##   attack: bool      held: fire the Role's basic attack along the facing
 ##   ability: bool     one press fires the Role's ability once, if ready
+##   role: String      swap to this Role (ticket 15): only at the Beacon holding
+##                     the Checkpoint (secured), while standing and no enemy is
+##                     awake; health keeps its fraction
 ##   ability_aim: Vector2  with a press: where the ability stick pointed (length
 ##                     up to 1 = full reach). Zero or missing auto-aims as before.
 ##                     An aimed ability fires even with no enemy around.
@@ -55,6 +58,7 @@ extends RefCounted
 ##            {type: "wave", wave}
 ##            {type: "alert", enemies: [ids]}      a waiting group woke
 ##            {type: "checkpoint", beacon}         a Beacon was used: Checkpoint saved
+##            {type: "role_changed", player, role}   a player swapped Role at a Beacon
 ##
 ## Level definition (optional, see Tuning.LEVELS): waves, grunts_per_extra_player,
 ## breather, spawn_distance, arena, map. Without one, nothing spawns on its own.
@@ -232,6 +236,8 @@ func set_input(player_id: int, input: Dictionary) -> void:
 		p.aim = aim
 	if input.get("attack") is bool:
 		p.attacking = input["attack"]
+	if input.get("role") is String:
+		p.wanted_role = input["role"]
 	if input.get("ability") is bool and input["ability"]:
 		p.ability_pressed = true
 		var aim_at: Variant = input.get("ability_aim")
@@ -300,6 +306,9 @@ func snapshot() -> Dictionary:
 # --- rules -------------------------------------------------------------------
 
 func _update_player(p: PlayerState) -> void:
+	if p.wanted_role != "":
+		_try_swap(p, p.wanted_role)
+		p.wanted_role = ""
 	p.cooldown = _tick_down(p.cooldown)
 	p.attack_cooldown = _tick_down(p.attack_cooldown)
 	var pressed := p.ability_pressed
@@ -606,6 +615,24 @@ func _search(e: EnemyState) -> void:
 	if e.calm_left == 0.0:
 		e.awake = false
 		e.path = PackedVector2Array()
+
+
+## A Role swap (ticket 15): only for a standing player at the Beacon holding
+## the Checkpoint (playtest: the button should appear only once the Beacon is
+## secured) while no enemy is awake, to a known, different Role. Health keeps
+## its fraction.
+func _try_swap(p: PlayerState, role: String) -> void:
+	if not Tuning.ROLES.has(role) or role == p.role or p.is_downed():
+		return
+	if _enemies.any(func(e: EnemyState) -> bool: return e.awake):
+		return
+	if not _beacons.any(func(b: Dictionary) -> bool:
+			return b["name"] == _checkpoint.get("beacon", "") and p.position.distance_to(b["position"]) <= Tuning.BEACON["radius"]):
+		return
+	var fraction := p.health / p.max_health
+	p.set_role(role)
+	p.health = fraction * p.max_health
+	_events.append({"type": "role_changed", "player": p.id, "role": role})
 
 
 ## The latest Checkpoint ({beacon, position, cleared_groups}), or {} before
@@ -1193,21 +1220,28 @@ class PlayerState:
 	var aim := Vector2.ZERO
 	var ability_pressed := false
 	var ability_aim := Vector2.ZERO  # the stick's aim for the pending press; zero auto-aims
+	var wanted_role := ""  # a Role swap asked for, tried on the next step
 	var buffed := false
 	var bleed_left := 0.0  # while Downed: time left to be revived
 	var revive_progress := 0.0  # seconds a teammate has spent reviving
 	var out := false  # bled out: Downed for the rest of the Level
 
 	func _init(p_id: int, p_role: String, p_position: Vector2) -> void:
-		var stats: Dictionary = Tuning.ROLES[p_role]
 		id = p_id
-		role = p_role
 		position = p_position
-		max_health = stats["max_health"]
+		set_role(p_role)
 		health = max_health
+
+	## Takes on a Role's stats (health is the caller's business).
+	func set_role(p_role: String) -> void:
+		var stats: Dictionary = Tuning.ROLES[p_role]
+		role = p_role
+		max_health = stats["max_health"]
 		speed = stats["speed"]
 		ability = stats["ability"]
 		attack = stats["attack"]
+		cooldown = 0.0
+		attack_cooldown = 0.0
 
 	func is_downed() -> bool:
 		return health <= 0.0

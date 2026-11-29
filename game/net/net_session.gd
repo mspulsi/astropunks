@@ -52,6 +52,8 @@ signal refused(reason: String)
 signal level_failed(beacon: String)
 ## Client: the Host restarted the Level from its last Checkpoint (or the start).
 signal level_restarted
+## Host: a client asked to swap Role at a Beacon (ticket 15); the Simulation decides.
+signal role_requested(player_id: int, role: String)
 
 const PORT := 24680
 const DISCOVERY_PORT := 24681
@@ -257,6 +259,13 @@ func allow_rejoin(allowed: bool) -> void:
 		_peer.refuse_new_connections = not allowed
 
 
+## Client: asks the Host to swap this player's Role (sent reliably; the Host's
+## Simulation applies it only at a Beacon in a quiet moment).
+func request_role(role: String) -> void:
+	if not _is_host and _was_connected:
+		_send(HOST_ID, {"t": "swap", "role": role}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+
 ## Host: the Level failed; clients wait while the Host chooses to retry from
 ## beacon ("" for the start) or quit (send_end).
 func send_level_failed(beacon: String) -> void:
@@ -422,6 +431,9 @@ func _handle(from: int, msg: Dictionary) -> void:
 				"ability": presses > _presses_seen.get(from, 0), "ability_aim": msg.get("press_aim")}
 			_presses_seen[from] = maxi(presses, _presses_seen.get(from, 0))
 			input_received.emit(_player_of.get(from, from), input)
+		[true, "swap"]:
+			if from in _peers and msg.get("role") is String:
+				role_requested.emit(_player_of.get(from, from), msg["role"])
 		[true, "rejoin"]:
 			var player: Variant = msg.get("player")
 			if from in _peers and player is int and _lost.has(player):

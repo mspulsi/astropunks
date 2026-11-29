@@ -191,3 +191,16 @@ func test_a_player_who_reopens_the_app_gets_back_in_through_join_while_the_party
 	check_eq(started[0], alex_id, "playing as Alex")
 	check(finder.joined_mid_level(), "told it is getting back into a Level under way (no countdown)")
 	await _cleanup()
+
+
+func test_a_role_swap_request_reaches_the_host_as_that_player() -> void:
+	# Ticket 15: the Host's Simulation then decides whether the swap is allowed.
+	var s := await _started()
+	var host: NetSession = s[0]
+	var a: NetSession = s[1]
+	var asked := []
+	host.role_requested.connect(func(id: int, role: String): asked.append([id, role]))
+	a.request_role("support_tank")
+	check(await _until(func() -> bool: return not asked.is_empty()), "the request arrived")
+	check_eq(asked[0], [a.my_id(), "support_tank"], "from that player, for that Role")
+	await _cleanup()
