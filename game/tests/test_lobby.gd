@@ -141,3 +141,63 @@ func test_a_player_leaving_the_lobby_drops_off_the_list() -> void:
 	client.close()
 	check(await _until(func() -> bool: return host.lobby().size() == 1, 6.0), "gone from the Party list after leaving")
 	await _cleanup()
+
+
+# --- Bluetooth tokens (ticket 21) ------------------------------------------------------
+
+func test_bluetooth_lobby_names_carry_the_code_and_token() -> void:
+	check_eq(NetSession.ble_name("K7QM", "AB2C"), "CG K7QM AB2C", "the advertised name")
+	check_eq(NetSession.parse_ble_name("CG K7QM AB2C"), {"code": "K7QM", "token": "AB2C"}, "read back")
+	check(NetSession.parse_ble_name("Matthew's MacBook").is_empty(), "other devices' names are ignored")
+	check(NetSession.parse_ble_name("CG TEST 123456").is_empty(), "so are malformed ones")
+
+
+## A Host with a Join Code whose Bluetooth tokens are the given ones.
+func _hosting_with_tokens(tokens: Array) -> Array:
+	var h := await _hosting("K7QM")
+	(h[0] as NetSession).set_ble_tokens(tokens)
+	return h
+
+
+func _join_with_token(port: int, token: String) -> NetSession:
+	var c := _session()
+	c.set_player_name("Alex")
+	c.set_ble_token(token)
+	c.join("127.0.0.1", port)
+	return c
+
+
+func test_a_joiner_with_the_current_token_gets_in() -> void:
+	var h := await _hosting_with_tokens(["NEW2", "OLD1"])
+	var host: NetSession = h[0]
+	_join_with_token(h[1], "NEW2")
+	check(await _until(func() -> bool: return host.lobby().size() == 2 and host.lobby()[1]["name"] == "Alex"), "admitted")
+	await _cleanup()
+
+
+func test_the_previous_token_still_works_for_a_moment() -> void:
+	var h := await _hosting_with_tokens(["NEW2", "OLD1"])
+	var host: NetSession = h[0]
+	_join_with_token(h[1], "OLD1")
+	check(await _until(func() -> bool: return host.lobby().size() == 2 and host.lobby()[1]["name"] == "Alex"), "admitted with the token from just before it changed")
+	await _cleanup()
+
+
+func test_a_wrong_or_stale_token_is_refused_with_a_reason() -> void:
+	var h := await _hosting_with_tokens(["NEW2", "OLD1"])
+	var host: NetSession = h[0]
+	var c := _join_with_token(h[1], "GONE")
+	var reasons := []
+	c.refused.connect(func(reason: String): reasons.append(reason))
+	check(await _until(func() -> bool: return not reasons.is_empty(), 4.0), "the joiner is told why")
+	check(String(reasons[0]).contains("same room"), "in plain words (%s)" % reasons[0])
+	check(await _until(func() -> bool: return host.lobby().size() == 1, 4.0), "and is not in the Party")
+	await _cleanup()
+
+
+func test_a_joiner_without_bluetooth_still_gets_in_by_code() -> void:
+	var h := await _hosting_with_tokens(["NEW2", "OLD1"])
+	var host: NetSession = h[0]
+	_join_with_token(h[1], "")
+	check(await _until(func() -> bool: return host.lobby().size() == 2 and host.lobby()[1]["name"] == "Alex"), "no token, no problem")
+	await _cleanup()

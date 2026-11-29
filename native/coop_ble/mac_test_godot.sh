@@ -4,7 +4,8 @@
 # one) and with its own bundle id, re-signed for this Mac only. It lets the Mac
 # run the game with the CoopBLE plugin, standing in for a second phone.
 # Usage:  native/coop_ble/mac_test_godot.sh
-#         build/tools/GodotBLE.app/Contents/MacOS/Godot --path game -- --screen=ble_test
+#         build/tools/GodotBLE.app/Contents/MacOS/Godot --path game -- --ble [--screen=join]
+# (--ble turns the game's Bluetooth on; without it the Mac never touches Bluetooth.)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="$ROOT/build/tools/GodotBLE.app"

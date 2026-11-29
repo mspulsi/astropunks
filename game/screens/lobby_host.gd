@@ -4,6 +4,9 @@ extends Screen
 ## their Join screen. The Party list shows each player's name, Role and ready
 ## state as it changes. Start unlocks once every joined player is ready, and the
 ## Party size locks then. Leaving this screen closes the game for everyone.
+## Where Bluetooth is available (ticket 21), the Lobby is also advertised to
+## phones nearby as "CG <code> <token>"; the token changes every minute, and a
+## joiner presenting a wrong or stale one is refused (ADR 0002).
 ## On iPad the Join Code and the Party sit side by side.
 ##
 ## args: code (optional, a Join Code to reuse).
@@ -17,6 +20,8 @@ var _status: Label
 var _start: Button
 var _level := "outpost"
 var _leaving_for_level := false
+var _tokens: Array = []  # current Bluetooth token first, then the previous one
+const TOKEN_SECONDS := 60.0
 
 
 func build() -> void:
@@ -70,6 +75,21 @@ func build() -> void:
 		_start.disabled = true
 		return
 	_show_party(Net.lobby())
+	_advertise()
+
+
+## Advertises this Lobby over Bluetooth with a fresh token, then again every
+## minute; the previous token stays valid so a joiner mid-change still gets in.
+func _advertise() -> void:
+	if not BLE.available() or not is_inside_tree() or _leaving_for_level:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	_tokens.push_front(NetSession.new_join_code(rng))
+	_tokens = _tokens.slice(0, 2)
+	Net.set_ble_tokens(_tokens)
+	BLE.plugin().start_advertising(NetSession.ble_name(_code, _tokens[0]))
+	get_tree().create_timer(TOKEN_SECONDS).timeout.connect(_advertise)
 
 
 func _show_party(players: Array) -> void:
@@ -114,6 +134,8 @@ func _start_level() -> void:
 		party.append({"id": p["id"], "role": p["role"], "name": p["name"], "position": at})
 	Net.start_level(party, _level)
 	_leaving_for_level = true
+	if BLE.available():
+		BLE.plugin().stop_advertising()
 	navigate.emit("level", {"net": "host", "me": NetSession.HOST_ID, "party": party, "level": _level,
 		"via": "lobby", "_replace_top": true})
 
@@ -121,5 +143,7 @@ func _start_level() -> void:
 func _exit_tree() -> void:
 	if Net.lobby_changed.is_connected(_show_party):
 		Net.lobby_changed.disconnect(_show_party)
+	if BLE.available():
+		BLE.plugin().stop_advertising()
 	if not _leaving_for_level:
 		Net.close()  # closing the Lobby sends everyone back

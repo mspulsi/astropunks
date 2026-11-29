@@ -46,6 +46,8 @@ signal player_rejoined(player_id: int)
 ## Client: the Host's word on the Party after someone left
 ## ({state: "deciding" | "waiting" | "resumed" | "continued", lost: [{id, name}]}).
 signal party_state_changed(state: Dictionary)
+## Client: the Host turned this player away (e.g. a wrong Bluetooth token), with why.
+signal refused(reason: String)
 
 const PORT := 24680
 const DISCOVERY_PORT := 24681
@@ -87,6 +89,9 @@ var _player_of := {}  # Host: peer id -> player id, for players who rejoined on 
 var _lost := {}  # Host: player id -> true while that player is gone mid-Level
 var _rejoin_as := 0  # client: rejoining as this player
 var _last_host := {}  # client: {address, port} of the Host it last joined
+var _ble_tokens: Array = []  # Host: Bluetooth tokens a joiner may present (current, previous)
+var _ble_checked := {}  # Host: peer id -> true once its token (or lack of one) was checked
+var _my_ble_token := ""  # client: the token heard from the Host over Bluetooth ("" for none)
 var _joined_mid_level := false  # client: the latest start was getting back into a Level under way
 
 
@@ -133,7 +138,8 @@ func _tell_host() -> void:
 	if _is_host:
 		_lobby_update()
 	elif _was_connected:
-		_send(HOST_ID, {"t": "me", "role": _my_role, "name": _my_name, "ready": _my_ready}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+		_send(HOST_ID, {"t": "me", "role": _my_role, "name": _my_name, "ready": _my_ready, "ble": _my_ble_token},
+			MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 
 
 ## The Party in the Lobby: the Host first, then clients in join order, each
@@ -157,6 +163,35 @@ func _lobby_update() -> void:
 	var players := lobby()
 	_send(0, {"t": "lobby", "players": players, "code": _code}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 	lobby_changed.emit(players)
+
+
+## Host: the Bluetooth tokens joiners may present (ticket 21): the one being
+## advertised and the one just before it. A joiner presenting any other token
+## is refused; a joiner with no token (Bluetooth off or denied, or typed the
+## code without hearing the Host) is let in, as decided on 2026-11-29.
+func set_ble_tokens(tokens: Array) -> void:
+	_ble_tokens = tokens.duplicate()
+
+
+## Client: the token heard from the Host over Bluetooth, sent with this player's details.
+func set_ble_token(token: String) -> void:
+	_my_ble_token = token
+
+
+## The name a Host advertises over Bluetooth: "CG <code> <token>".
+static func ble_name(code: String, token: String) -> String:
+	return "CG %s %s" % [code, token]
+
+
+## {code, token} from an advertised name, or {} if it isn't one of ours.
+static func parse_ble_name(advertised: String) -> Dictionary:
+	var parts := advertised.strip_edges().split(" ")
+	if parts.size() != 3 or parts[0] != "CG":
+		return {}
+	for p in [parts[1], parts[2]]:
+		if p.length() != 4 or not Array(p.split("")).all(func(ch: String) -> bool: return CODE_ALPHABET.contains(ch)):
+			return {}
+	return {"code": parts[1], "token": parts[2]}
 
 
 ## A random Join Code.
@@ -280,6 +315,8 @@ func close() -> void:
 	_roles.clear()
 	_names.clear()
 	_ready.clear()
+	_ble_tokens = []
+	_ble_checked.clear()
 	_code = ""
 	_started = false
 	_party = []
@@ -376,6 +413,8 @@ func _handle(from: int, msg: Dictionary) -> void:
 				_take_back(from, player)
 			elif from in _peers:
 				_peer.get_peer(from).peer_disconnect()  # nobody to come back as
+		[false, "refused"]:
+			refused.emit(str(msg.get("reason", "The Host turned you away.")))
 		[false, "party"]:
 			if msg.get("state") is Dictionary:
 				party_state_changed.emit(msg["state"])
@@ -405,6 +444,15 @@ func _handle(from: int, msg: Dictionary) -> void:
 						return
 				_peer.get_peer(from).peer_disconnect()
 				return
+			if not _ble_checked.has(from):
+				# A token is checked once, on arrival; tokens change every minute.
+				_ble_checked[from] = true
+				var token: Variant = msg.get("ble", "")
+				if token is String and token != "" and not _ble_tokens.is_empty() and not token in _ble_tokens:
+					_send(from, {"t": "refused", "reason": "Couldn't confirm you're in the same room. Stand near the Host and try again."},
+						MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+					_peer.get_peer(from).peer_disconnect_later()
+					return
 			var role: Variant = msg.get("role")
 			if role is String and Tuning.ROLES.has(role) and _roles.get(from) != role:
 				_roles[from] = role
@@ -454,6 +502,7 @@ func _on_peer_disconnected(id: int) -> void:
 		_roles.erase(id)
 		_names.erase(id)
 		_ready.erase(id)
+		_ble_checked.erase(id)
 		var player: int = _player_of.get(id, id)
 		_player_of.erase(id)
 		peer_left.emit(id)

@@ -10,6 +10,7 @@ var _list: VBoxContainer
 var _count: Label
 var _ready_button: Button
 var _leaving_for_level := false
+var _refused := false
 
 
 func build() -> void:
@@ -33,6 +34,7 @@ func build() -> void:
 	Net.lobby_changed.connect(_show_party)
 	Net.started.connect(_on_started)
 	Net.host_lost.connect(_on_host_lost)
+	Net.refused.connect(_on_refused)
 
 
 func _show_party(players: Array) -> void:
@@ -66,11 +68,18 @@ func _on_started(me: int, party: Array, level: String) -> void:
 
 
 func _on_host_lost() -> void:
-	navigate.emit("join", {"note": "The Host closed the game.", "_replace_top": true})
+	if not _refused:
+		navigate.emit("join", {"note": "The Host closed the game.", "_replace_top": true})
+
+
+## The Host turned this player away (e.g. a wrong Bluetooth token, ticket 21).
+func _on_refused(reason: String) -> void:
+	_refused = true
+	navigate.emit("join", {"note": reason, "_replace_top": true})
 
 
 func _exit_tree() -> void:
-	for link in [[Net.lobby_changed, _show_party], [Net.started, _on_started], [Net.host_lost, _on_host_lost]]:
+	for link in [[Net.lobby_changed, _show_party], [Net.started, _on_started], [Net.host_lost, _on_host_lost], [Net.refused, _on_refused]]:
 		if (link[0] as Signal).is_connected(link[1]):
 			(link[0] as Signal).disconnect(link[1])
 	if not _leaving_for_level:
