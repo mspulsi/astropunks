@@ -25,6 +25,8 @@ func build() -> void:
 		["Enemies defeated", str(args.get("kills", 0))],
 		["Party size", str(args.get("party_size", 1))],
 	]
+	if args.get("beacon", "") != "":
+		rows.insert(3, ["Last Beacon", args["beacon"]])
 	var net: Dictionary = args.get("net", {})
 	if not net.is_empty():
 		rows.append(["Average ping", "%d ms" % net["ping"]])

@@ -65,6 +65,10 @@ const ABILITIES := {
 ## and track_range from 140 to 90.
 const ENEMY_AI := {"awake_sight": 1.6, "track_range": 90.0, "calm_down": 4.0, "grid_cell": 40.0, "replan": 0.5}
 
+## Beacons (ticket 26): a standing player within radius of a Beacon for time
+## seconds, while no enemy is awake, saves a Checkpoint there. First numbers.
+const BEACON := {"radius": 70.0, "time": 1.5}
+
 ## Downed and revive (ticket 14). A standing teammate whose center is within
 ## range of a Downed player revives them after time seconds of staying there,
 ## back at health_fraction of max health; moving away cancels it. bleed_out is

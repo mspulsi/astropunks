@@ -48,6 +48,10 @@ signal player_rejoined(player_id: int)
 signal party_state_changed(state: Dictionary)
 ## Client: the Host turned this player away (e.g. a wrong Bluetooth token), with why.
 signal refused(reason: String)
+## Client: the Level failed and the Host is choosing to retry or quit (ticket 26).
+signal level_failed(beacon: String)
+## Client: the Host restarted the Level from its last Checkpoint (or the start).
+signal level_restarted
 
 const PORT := 24680
 const DISCOVERY_PORT := 24681
@@ -253,6 +257,17 @@ func allow_rejoin(allowed: bool) -> void:
 		_peer.refuse_new_connections = not allowed
 
 
+## Host: the Level failed; clients wait while the Host chooses to retry from
+## beacon ("" for the start) or quit (send_end).
+func send_level_failed(beacon: String) -> void:
+	_send(0, {"t": "failed", "beacon": beacon}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+
+## Host: the Level restarts from its Checkpoint; snapshots start again from tick 1.
+func send_restart() -> void:
+	_send(0, {"t": "restart"}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+
 ## Host: tells every client what the Party is doing about who left.
 func send_party_state(state: Dictionary) -> void:
 	_send(0, {"t": "party", "state": state}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
@@ -413,6 +428,10 @@ func _handle(from: int, msg: Dictionary) -> void:
 				_take_back(from, player)
 			elif from in _peers:
 				_peer.get_peer(from).peer_disconnect()  # nobody to come back as
+		[false, "failed"]:
+			level_failed.emit(str(msg.get("beacon", "")))
+		[false, "restart"]:
+			level_restarted.emit()
 		[false, "refused"]:
 			refused.emit(str(msg.get("reason", "The Host turned you away.")))
 		[false, "party"]:

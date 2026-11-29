@@ -61,6 +61,7 @@ var _running := false
 var _ended := false
 var _acc := 0.0
 var _kills := 0
+var _deciding := false  # the Level failed: waiting on retry or quit (ticket 26)
 
 
 func build() -> void:
@@ -94,6 +95,8 @@ func build() -> void:
 			Net.ended.connect(_finish)
 			Net.host_lost.connect(_on_host_lost)
 			Net.party_state_changed.connect(_on_party_state)
+			Net.level_failed.connect(_on_level_failed)
+			Net.level_restarted.connect(_on_level_restarted)
 	if _mode != "client":
 		_sim = Simulation.new(_party, _def)
 		_view.push_snapshot(_sim.snapshot())
@@ -552,6 +555,8 @@ func _on_snapshot(snap: Dictionary) -> void:
 	for ev: Dictionary in snap["events"]:
 		if ev["type"] == "killed":
 			_kills += 1
+		elif ev["type"] == "checkpoint":
+			_show_banner("Checkpoint saved: %s" % ev["beacon"])
 	var me: Dictionary = snap["players"][0]
 	for p: Dictionary in snap["players"]:
 		if p["id"] == _me:
@@ -594,16 +599,84 @@ func _on_snapshot(snap: Dictionary) -> void:
 			_status.text = "DOWNED · a teammate must stand by you · %d s" % ceili(me.get("bleed_left", 0.0))
 
 	# Clients finish when the Host's reliable "end" message arrives instead.
-	if level["outcome"] != "" and not _ended and _mode != "client":
+	if level["outcome"] != "" and not _ended and _mode != "client" and not _deciding:
 		var won: bool = level["outcome"] == "won"
 		var result := {
 			"outcome": level["outcome"], "time": level["time"], "waves": level["waves"],
 			"waves_cleared": level["waves"] if won else maxi(level["wave"] - 1, 0), "kills": _kills,
 			"areas": level.get("areas_total", 0), "areas_cleared": level.get("areas_cleared", []).size(),
+			"beacon": _sim.checkpoint().get("beacon", ""),
 		}
-		if _mode == "host":
-			Net.send_end(result)
-		_finish(result)
+		if won:
+			if _mode == "host":
+				Net.send_end(result)
+			_finish(result)
+		else:
+			_offer_retry(result)
+
+
+# --- failing and retrying from a Checkpoint (ticket 26) ---------------------------
+
+## The Level failed: the Host (or a solo player) chooses to retry from the last
+## Checkpoint (or the start) or to quit; clients wait for that choice.
+func _offer_retry(result: Dictionary) -> void:
+	_deciding = true
+	_running = false
+	var beacon: String = _sim.checkpoint().get("beacon", "")
+	if _mode == "host":
+		Net.send_level_failed(beacon)
+	var why := "Everyone is Downed." if _party.size() > 1 else "You're Downed."
+	_ask("Level failed", why, [["Retry from %s" % beacon if beacon != "" else "Retry", _retry],
+		["Quit", func():
+			_deciding = false
+			if _mode == "host":
+				Net.send_end(result)
+			_finish(result)]])
+
+
+## Host or solo: restart the Simulation from the Checkpoint, with the same Party.
+func _retry() -> void:
+	_sim = Simulation.new(_party, _def, _sim.checkpoint())
+	if _mode == "host":
+		Net.send_restart()
+	_restart_view()
+	_view.push_snapshot(_sim.snapshot())
+	_on_snapshot(_sim.snapshot())
+
+
+## Client: the Host chose to retry or not; wait for it.
+func _on_level_failed(beacon: String) -> void:
+	_running = false
+	var choice := "retry from %s" % beacon if beacon != "" else "retry"
+	_ask("Level failed", "Everyone is Downed. Waiting for the Host to %s or quit…" % choice)
+
+
+## Client: the Host restarted; playback starts over from the new tick 1.
+func _on_level_restarted() -> void:
+	_last_tick = 0
+	_buffer.clear()
+	_playing = false
+	_restart_view()
+
+
+func _restart_view() -> void:
+	_deciding = false
+	_ended = false
+	_acc = 0.0
+	_clear_notice()
+	_countdown_again()
+
+
+func _countdown_again() -> void:
+	_running = false
+	var go := "Go!"
+	for t in ["3", "2", "1", go]:
+		_big.text = t
+		await get_tree().create_timer(0.6).timeout
+		if not is_inside_tree():
+			return
+	_big.text = ""
+	_running = true
 
 
 ## result: {outcome, time, waves, waves_cleared, kills, reason (optional)}
@@ -656,6 +729,7 @@ func _close_net() -> void:
 	_drop_rejoin_links()
 	var links := [[Net.input_received, _on_net_input], [Net.player_lost, _on_player_lost],
 		[Net.player_rejoined, _on_player_rejoined], [Net.party_state_changed, _on_party_state],
+		[Net.level_failed, _on_level_failed], [Net.level_restarted, _on_level_restarted],
 		[Net.snapshot_received, _on_net_snapshot], [Net.ended, _finish], [Net.host_lost, _on_host_lost]]
 	for link in links:
 		if (link[0] as Signal).is_connected(link[1]):

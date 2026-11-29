@@ -34,6 +34,9 @@ const WINDUP_GLOW := Color("fff1b0")
 const GLOB := Color("d4f046")
 const LOB_SHOT := Color("ff9a3c")
 const DANGER := Color("ff4d4d")
+## Beacons (ticket 26): a pylon with the area to stand in; the Checkpoint's glows.
+const BEACON_IDLE := Color("9fe3ff")
+const BEACON_ACTIVE := Color("4dffd2")
 ## Role attacks (ticket 30): the Support/Tank's slash wave glows like an energy blade.
 const BLADE := Color("dff4ff")
 const HEALER_BOLT := Color("c9ffd9")
@@ -309,6 +312,8 @@ func _draw() -> void:
 	for poly in _solids:
 		_outline(poly, SOLID_EDGE, 3.0)
 
+	for b: Dictionary in _curr.get("beacons", []):
+		_beacon(b)
 	for z: Dictionary in _curr.get("zones", []):
 		_heal_zone(z)
 
@@ -691,6 +696,29 @@ func _armor_broken(pos: Vector2, radius: float, left: float) -> void:
 	var back := clampf(1.0 - left, 0.0, 1.0)
 	if back > 0.0:
 		draw_arc(pos, radius + 9.0, -PI / 2, -PI / 2 + TAU * back, 32, Color(ARMOR_STEEL, 0.6), 2.0)
+
+
+## A Beacon: a dashed ring showing where to stand, a pylon in the middle, a
+## ring filling while someone uses it, and a bright glow once it holds the Checkpoint.
+func _beacon(b: Dictionary) -> void:
+	var pos: Vector2 = b["position"]
+	var reach: float = Tuning.BEACON["radius"]
+	var active: bool = b.get("active", false)
+	var c := BEACON_ACTIVE if active else BEACON_IDLE
+	draw_circle(pos, reach, Color(c, 0.10 if active else 0.06))
+	for i in 24:
+		var a := TAU * i / 24.0 + Time.get_ticks_msec() / 3000.0
+		draw_arc(pos, reach, a, a + TAU / 48.0, 4, Color(c, 0.7), 3.0)
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 400.0)
+	if active:
+		draw_circle(pos, 24.0 + 6.0 * pulse, Color(c, 0.25))
+	var pylon := PackedVector2Array([pos + Vector2(0, -26), pos + Vector2(12, 0), pos + Vector2(0, 14), pos + Vector2(-12, 0)])
+	draw_colored_polygon(pylon, Color("e9f6ff") if active else Color("b8c7d6"))
+	draw_polyline(PackedVector2Array([pylon[0], pylon[1], pylon[2], pylon[3], pylon[0]]), Color(c.darkened(0.4), 0.9), 2.0)
+	draw_circle(pos + Vector2(0, -6), 4.0, Color(c, 0.6 + 0.4 * pulse))
+	var progress: float = b.get("progress", 0.0)
+	if progress > 0.0:
+		draw_arc(pos, reach - 8.0, -PI / 2, -PI / 2 + TAU * progress, 48, Color.WHITE, 5.0)
 
 
 ## Just woke (spotted a player): a red "!" popping up above the enemy.

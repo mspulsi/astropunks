@@ -33,6 +33,7 @@ extends RefCounted
 ##              awake (false while waiting on a map; always true in waves),
 ##              armor: "none" | "intact" | "broken", armor_back_in (seconds, 0 unless broken)}]
 ##   zones:   [{id, player, position, radius, time_left}]   heal zones on the ground
+##   beacons: [{name, position, progress (0..1 while being used), active (the Checkpoint)}]
 ##   level:   {phase: "fight" | "breather" | "done", wave, waves, breather_left,
 ##             outcome: "" | "won" | "failed", time, explore (a map with groups),
 ##             areas_cleared: [Area names whose groups are all beaten], areas_total}
@@ -53,6 +54,7 @@ extends RefCounted
 ##            {type: "bled_out", player}
 ##            {type: "wave", wave}
 ##            {type: "alert", enemies: [ids]}      a waiting group woke
+##            {type: "checkpoint", beacon}         a Beacon was used: Checkpoint saved
 ##
 ## Level definition (optional, see Tuning.LEVELS): waves, grunts_per_extra_player,
 ## breather, spawn_distance, arena, map. Without one, nothing spawns on its own.
@@ -108,24 +110,35 @@ var _groups := {}  # group name -> Array of EnemyState
 var _group_areas := {}  # Area name -> true, for every Area that has a group
 var _grid: AStarGrid2D = null  # walkable cells for enemy paths (maps only)
 var _grid_origin := Vector2.ZERO
+var _beacons: Array[Dictionary] = []  # {name, position, progress (seconds)} (ticket 26)
+var _checkpoint := {}  # {beacon, position, cleared_groups}: {} until a Beacon is used
+var _kills_at_save := -1  # enemies alive when the Checkpoint was saved: a Beacon re-saves only after progress
 
 
 ## party: one entry per player, {id: int, role: String, position: Vector2 (optional),
 ## health: float (optional, defaults to the Role's max; 0 starts Downed)}.
 ## Roles are the keys of Tuning.ROLES. level: a Level definition (see above).
-func _init(party: Array, level := {}) -> void:
+## checkpoint (ticket 26): from checkpoint() of an earlier Simulation of the
+## same Level; the Level restarts there: wholly beaten groups stay beaten, and
+## the Party stands at the Beacon at full health.
+func _init(party: Array, level := {}, checkpoint := {}) -> void:
 	assert(party.size() >= 1 and party.size() <= Tuning.MAX_PARTY, "Party must have 1-%d players" % Tuning.MAX_PARTY)
 	_load_map(map_of(level))
 	_party_size = party.size()
-	var start: Vector2 = _map.get("start", Vector2.ZERO)
+	for b: Dictionary in _map.get("beacons", []):
+		_beacons.append({"name": b["name"], "position": b["at"], "progress": 0.0})
+	_checkpoint = checkpoint.duplicate(true)
+	var start: Vector2 = checkpoint.get("position", _map.get("start", Vector2.ZERO))
 	for i in party.size():
 		var entry: Dictionary = party[i]
 		var role: String = entry.get("role", "damager")
 		assert(Tuning.ROLES.has(role), "Unknown role: %s" % role)
 		# Without a given position, the Party stands side by side at the start spot.
-		var at: Vector2 = entry.get("position", start + Vector2((i - (party.size() - 1) / 2.0) * 36.0, 0) if not _map.is_empty() else Vector2.ZERO)
+		var spread := start + Vector2((i - (party.size() - 1) / 2.0) * 36.0, 0)
+		var at: Vector2 = spread if not checkpoint.is_empty() else entry.get("position", spread if not _map.is_empty() else Vector2.ZERO)
 		var p := PlayerState.new(entry["id"], role, at)
-		p.health = clampf(entry.get("health", p.max_health), 0.0, p.max_health)
+		if checkpoint.is_empty():
+			p.health = clampf(entry.get("health", p.max_health), 0.0, p.max_health)
 		if p.is_downed():
 			_down(p)
 		_players.append(p)
@@ -172,6 +185,8 @@ func _place_groups() -> void:
 	for i in entries.size():
 		var g: Dictionary = entries[i]
 		var name: String = g.get("group", "group-%d" % i)
+		if name in _checkpoint.get("cleared_groups", []):
+			continue  # beaten before the Checkpoint: stays beaten
 		var kinds: Array = []
 		for kind: String in g["enemies"]:
 			var n: int = g["enemies"][kind] + floori(g.get("per_extra_player", {}).get(kind, 0.0) * extra)
@@ -235,6 +250,7 @@ func step() -> void:
 	_update_revives()
 	if _explore:
 		_update_waking()
+	_update_beacons()
 	for i in range(_enemies.size() - 1, -1, -1):
 		var dead := _enemies[i]
 		if dead.health <= 0.0:
@@ -262,6 +278,10 @@ func snapshot() -> Dictionary:
 			"health": e.health, "max_health": e.max_health, "stunned": e.stun_left > 0.0,
 			"armor": e.armor_state(), "armor_back_in": e.armor_broken_left, "winding": e.windup_left > 0.0, "awake": e.awake,
 		})
+	var beacons := []
+	for b in _beacons:
+		beacons.append({"name": b["name"], "position": b["position"], "progress": b["progress"] / Tuning.BEACON["time"],
+			"active": _checkpoint.get("beacon", "") == b["name"]})
 	var projectiles := []
 	for q in _projectiles:
 		var shown := {"id": q["id"], "kind": q["kind"], "position": q["position"]}
@@ -273,7 +293,7 @@ func snapshot() -> Dictionary:
 		"breather_left": _breather_left, "outcome": _outcome, "time": _tick * DT,
 		"explore": _explore, "areas_cleared": _areas_cleared(), "areas_total": _group_areas.size(),
 	}
-	return {"tick": _tick, "players": players, "enemies": enemies, "projectiles": projectiles, "zones": _zones.duplicate(true),
+	return {"tick": _tick, "players": players, "enemies": enemies, "projectiles": projectiles, "beacons": beacons, "zones": _zones.duplicate(true),
 		"level": level, "events": _events.duplicate(true)}
 
 
@@ -586,6 +606,39 @@ func _search(e: EnemyState) -> void:
 	if e.calm_left == 0.0:
 		e.awake = false
 		e.path = PackedVector2Array()
+
+
+## The latest Checkpoint ({beacon, position, cleared_groups}), or {} before
+## any Beacon was used. Plain Variants: safe to send to other phones.
+func checkpoint() -> Dictionary:
+	return _checkpoint.duplicate(true)
+
+
+## A Beacon with a standing player at it during a Breather builds up; after
+## Tuning.BEACON.time it saves a Checkpoint (again only once more enemies are beaten).
+func _update_beacons() -> void:
+	var calm := not _enemies.any(func(e: EnemyState) -> bool: return e.awake)
+	for b in _beacons:
+		var attended := calm and _players.any(func(p: PlayerState) -> bool:
+			return not p.is_downed() and p.position.distance_to(b["position"]) <= Tuning.BEACON["radius"])
+		var already: bool = _checkpoint.get("beacon", "") == b["name"] and _enemies.size() == _kills_at_save
+		if not attended or already:
+			b["progress"] = 0.0
+			continue
+		b["progress"] += DT
+		if b["progress"] >= Tuning.BEACON["time"] - _EPSILON:
+			b["progress"] = 0.0
+			_save_checkpoint(b)
+
+
+func _save_checkpoint(beacon: Dictionary) -> void:
+	var cleared: Array = _checkpoint.get("cleared_groups", []).duplicate()
+	for name: String in _groups:
+		if (_groups[name] as Array).all(func(e: EnemyState) -> bool: return e.health <= 0.0) and not name in cleared:
+			cleared.append(name)
+	_checkpoint = {"beacon": beacon["name"], "position": beacon["position"], "cleared_groups": cleared}
+	_kills_at_save = _enemies.size()
+	_events.append({"type": "checkpoint", "beacon": beacon["name"]})
 
 
 ## A group with any member waiting wakes together when any member sees a

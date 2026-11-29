@@ -25,6 +25,7 @@ extends RefCounted
 ##            together; default: each its own), awake (starts hunting the Party)}]
 ##                       enemies waiting in their Areas from the start (ticket 24);
 ##                       a map with groups has no waves, and is won when all are beaten
+##   beacons: [{name, at}]  where the Party saves a Checkpoint (ticket 26)
 ##   spawns: [Vector2]   where waves come from on a map without groups (the nearest
 ##                       one far enough from the Party)
 
@@ -78,6 +79,11 @@ const MAP := {
 		{"kind": "solid", "points": [Vector2(0, -1748), Vector2(20, -1740), Vector2(28, -1720), Vector2(20, -1700), Vector2(0, -1692), Vector2(-20, -1700), Vector2(-28, -1720), Vector2(-20, -1740)]},
 		{"kind": "solid", "points": [Vector2(220, -1968), Vector2(240, -1960), Vector2(248, -1940), Vector2(240, -1920), Vector2(220, -1912), Vector2(200, -1920), Vector2(192, -1940), Vector2(200, -1960)]},
 		{"kind": "solid", "points": [Vector2(-220, -1968), Vector2(-200, -1960), Vector2(-192, -1940), Vector2(-200, -1920), Vector2(-220, -1912), Vector2(-240, -1920), Vector2(-248, -1940), Vector2(-240, -1960)]},
+	],
+	# Beacons (ticket 26): stand at one in a quiet moment to save a Checkpoint.
+	"beacons": [
+		{"name": "Airlock Beacon", "at": Vector2(150, 800)},
+		{"name": "Forest Beacon", "at": Vector2(220, -1380)},
 	],
 	"groups": [
 		{"area": "Landing Clearing", "at": Vector2(-300, 820), "enemies": {"grunt": 2}, "per_extra_player": {"grunt": 0.5}},
