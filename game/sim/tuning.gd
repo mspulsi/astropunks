@@ -54,6 +54,17 @@ const ABILITIES := {
 		"damage_multiplier": 1.5, "cooldown": 10.0, "throw_range": 250.0},
 }
 
+## How enemies on an explored map behave (ticket 24). A waiting group wakes
+## together when any member sees a player or is hurt. Awake enemies chase the
+## nearest player they can see; a player who ducks into plants stays seen while
+## within track_range of the enemy (user, 2026-11-26), otherwise it walks to
+## where it last saw them and, after calm_down seconds with nobody in sight,
+## goes back to waiting. Paths go round Barriers on a grid of grid_cell units,
+## replanned every replan seconds. Playtest (2026-11-28): sight went from 320
+## (grunt) and 360 (armored) to 240 and 270 so players can get closer unnoticed,
+## and track_range from 140 to 90.
+const ENEMY_AI := {"awake_sight": 1.6, "track_range": 90.0, "calm_down": 4.0, "grid_cell": 40.0, "replan": 0.5}
+
 ## Downed and revive (ticket 14). A standing teammate whose center is within
 ## range of a Downed player revives them after time seconds of staying there,
 ## back at health_fraction of max health; moving away cancels it. bleed_out is
@@ -75,13 +86,16 @@ const REVIVE := {"range": 70.0, "time": 3.0, "health_fraction": 0.4, "bleed_out"
 ##           stood (no farther than reach), hurting every standing player within
 ##           splash of that spot.
 ## First numbers, not yet playtested.
+## sight (ticket 24): how far a waiting enemy on a map notices a player (no
+## rock, map edge or plants in the way); an awake one keeps seeing players out
+## to ENEMY_AI.awake_sight times that.
 const ENEMIES := {
-	"grunt": {"max_health": 100.0, "speed": 120.0, "radius": 14.0,
+	"grunt": {"max_health": 100.0, "speed": 120.0, "radius": 14.0, "sight": 240.0,
 		"attack": {"kind": "spit", "reach": 160.0, "keep_distance": 100.0, "windup": 0.45, "interval": 1.6,
 			"speed": 320.0, "projectile_radius": 8.0, "damage": 10.0}},
 	# First numbers (ticket 13), not yet playtested. Slower, bigger and
 	# harder-hitting than a grunt; about 25 blasts to kill with its armor on, 5 with it broken.
-	"armored": {"max_health": 300.0, "speed": 90.0, "radius": 20.0,
+	"armored": {"max_health": 300.0, "speed": 90.0, "radius": 20.0, "sight": 270.0,
 		"armor": {"damage_taken": 0.2, "break": 4.0},
 		"attack": {"kind": "lob", "reach": 300.0, "keep_distance": 180.0, "windup": 0.6, "interval": 2.6,
 			"flight": 0.9, "splash": 55.0, "damage": 20.0}},
@@ -95,16 +109,10 @@ const ENEMIES := {
 ## map (optional): a map file (see res://data/maps/outpost.gd) whose size
 ## replaces arena, with Barriers, Areas, a start spot and spawn points.
 const LEVELS := {
-	# The first map Level (ticket 16): waves still arrive, but on a hand-built
-	# map with Barriers, from the map's spawn point nearest the Party (at least
-	# min_spawn_distance away). Enemies wait in their Areas from ticket 24.
+	# The first map Level: explored, its enemies waiting in their Areas
+	# (ticket 24); won when every enemy is beaten.
 	"outpost": {
 		"map": "res://data/maps/outpost.gd",
-		"waves": [{"grunts": 3}, {"grunts": 4, "armored": 1}, {"grunts": 5, "armored": 2}],
-		"grunts_per_extra_player": 2,
-		"armored_per_extra_player": 0.5,
-		"breather": 10.0,
-		"min_spawn_distance": 450.0,
 	},
 	"practice": {
 		"waves": [{"grunts": 3}, {"grunts": 5, "armored": 1}, {"grunts": 6, "armored": 2}],

@@ -23,16 +23,19 @@ extends RefCounted
 ## Snapshot (plain Variants, safe to send over the network):
 ##   tick: int
 ##   players: [{id, role, position, facing, area (name of the map Area, or ""),
+##              hidden (standing in plants: waiting enemies cannot see them),
 ##              health, max_health, downed, ability_cooldown,
 ##              buffed (standing in a heal zone), bleed_left (seconds, 0 unless
 ##              Downed), revive_progress (0..1), out (bled out: Downed for good)}]
 ##   projectiles: [{id, kind: "glob" | "lob", position, to (lob: landing spot),
 ##                  progress (lob: 0..1 of its flight), splash (lob)}]
 ##   enemies: [{id, kind, position, health, max_health, stunned, winding (about to fire),
+##              awake (false while waiting on a map; always true in waves),
 ##              armor: "none" | "intact" | "broken", armor_back_in (seconds, 0 unless broken)}]
 ##   zones:   [{id, player, position, radius, time_left}]   heal zones on the ground
 ##   level:   {phase: "fight" | "breather" | "done", wave, waves, breather_left,
-##             outcome: "" | "won" | "failed", time}
+##             outcome: "" | "won" | "failed", time, explore (a map with groups),
+##             areas_cleared: [Area names whose groups are all beaten], areas_total}
 ##   events:  things that happened during the latest step:
 ##            {type: "shot", player, from, to, width, hit (enemy id or -1)}
 ##            {type: "slash", player, from, direction, range, width_near, width_far,
@@ -49,9 +52,15 @@ extends RefCounted
 ##            {type: "revived", player}
 ##            {type: "bled_out", player}
 ##            {type: "wave", wave}
+##            {type: "alert", enemies: [ids]}      a waiting group woke
 ##
 ## Level definition (optional, see Tuning.LEVELS): waves, grunts_per_extra_player,
 ## breather, spawn_distance, arena, map. Without one, nothing spawns on its own.
+## A map with enemy "groups" is an explored Level (ticket 24, ADR 0006): its
+## groups wait in their Areas from the start and wake on sight or when hurt;
+## awake enemies chase what they can see and find paths round Barriers. The
+## phase is "fight" while any enemy is awake and "breather" otherwise, and the
+## Level is won when every enemy is beaten (no waves).
 ## A map (a path to a map file, or the map Dictionary itself; format in
 ## res://data/maps/outpost.gd) is made of shaped Areas: the ground anyone can
 ## stand on is all of them joined together, and its edge works like a Solid
@@ -92,6 +101,12 @@ var _blocker_boxes: Array[Rect2] = []
 var _solids: Array[PackedVector2Array] = []  # no shooting or blasting through: Solid and every ground edge
 var _solid_boxes: Array[Rect2] = []
 var _areas: Array[Dictionary] = []  # {name, polygon}
+var _covers: Array[PackedVector2Array] = []
+var _explore := false  # a map with groups: enemies wait in Areas instead of waves
+var _groups := {}  # group name -> Array of EnemyState
+var _group_areas := {}  # Area name -> true, for every Area that has a group
+var _grid: AStarGrid2D = null  # walkable cells for enemy paths (maps only)
+var _grid_origin := Vector2.ZERO
 
 
 ## party: one entry per player, {id: int, role: String, position: Vector2 (optional),
@@ -114,6 +129,11 @@ func _init(party: Array, level := {}) -> void:
 		_players.append(p)
 	_level = level
 	_rng.seed = level.get("seed", 1)
+	if not _map.get("groups", []).is_empty():
+		_explore = true
+		_phase = "breather"
+		_build_grid()
+		_place_groups()
 
 
 ## The map a Level definition uses ({} for none): its "map" is a path to a
@@ -126,13 +146,51 @@ static func map_of(level: Dictionary) -> Dictionary:
 
 
 ## Adds an enemy (a Host-side command, used by Level scripting and tests).
-## Returns its id. Kinds are the keys of Tuning.ENEMIES.
+## Returns its id. Kinds are the keys of Tuning.ENEMIES. It is awake: on an
+## explored map it hunts the nearest player it can see.
 func spawn_enemy(kind: String, position: Vector2) -> int:
+	return _add_enemy(kind, position).id
+
+
+func _add_enemy(kind: String, position: Vector2) -> EnemyState:
 	assert(Tuning.ENEMIES.has(kind), "Unknown enemy kind: %s" % kind)
 	var e := EnemyState.new(_next_enemy_id, kind, position)
 	_next_enemy_id += 1
 	_enemies.append(e)
-	return e.id
+	return e
+
+
+## Places the map's groups: each entry is {area, at, enemies: {kind: count},
+## per_extra_player: {kind: extra per extra player, rounded down}, group (name
+## shared by entries that wake together; default: its own), awake (starts
+## hunting the Party, like an ambush)}.
+func _place_groups() -> void:
+	var extra := _players.size() - 1
+	var entries: Array = _map.get("groups", [])
+	for i in entries.size():
+		var g: Dictionary = entries[i]
+		var name: String = g.get("group", "group-%d" % i)
+		var kinds: Array = []
+		for kind: String in g["enemies"]:
+			var n: int = g["enemies"][kind] + floori(g.get("per_extra_player", {}).get(kind, 0.0) * extra)
+			for k in n:
+				kinds.append(kind)
+		var at: Vector2 = g["at"]
+		for k in kinds.size():
+			var offset := Vector2.ZERO if kinds.size() == 1 else Vector2.from_angle(TAU * k / kinds.size() + 0.3) * 50.0
+			var e := _add_enemy(kinds[k], Vector2.ZERO)
+			e.position = _move_body(at + offset, e.radius)
+			e.group = name
+			e.area = g.get("area", "")
+			e.awake = g.get("awake", false)
+			if e.awake:
+				var p := _nearest_living_player(e.position)
+				e.last_seen = p.position if p != null else null
+			if not _groups.has(name):
+				_groups[name] = []
+			_groups[name].append(e)
+		if g.has("area"):
+			_group_areas[g["area"]] = true
 
 
 ## Applies a player's input message on the next step. Unknown players and
@@ -165,6 +223,8 @@ func step() -> void:
 	for p in _players:
 		_update_player(p)
 	_update_revives()
+	if _explore:
+		_update_waking()
 	for i in range(_enemies.size() - 1, -1, -1):
 		var dead := _enemies[i]
 		if dead.health <= 0.0:
@@ -182,7 +242,7 @@ func snapshot() -> Dictionary:
 		players.append({
 			"id": p.id, "role": p.role, "position": p.position, "facing": p.facing, "area": _area_at(p.position),
 			"health": p.health, "max_health": p.max_health, "downed": p.is_downed(),
-			"ability_cooldown": p.cooldown, "buffed": p.buffed, "bleed_left": p.bleed_left,
+			"ability_cooldown": p.cooldown, "buffed": p.buffed, "bleed_left": p.bleed_left, "hidden": _in_cover(p.position),
 			"revive_progress": p.revive_progress / Tuning.REVIVE["time"], "out": p.out,
 		})
 	var enemies := []
@@ -190,7 +250,7 @@ func snapshot() -> Dictionary:
 		enemies.append({
 			"id": e.id, "kind": e.kind, "position": e.position,
 			"health": e.health, "max_health": e.max_health, "stunned": e.stun_left > 0.0,
-			"armor": e.armor_state(), "armor_back_in": e.armor_broken_left, "winding": e.windup_left > 0.0,
+			"armor": e.armor_state(), "armor_back_in": e.armor_broken_left, "winding": e.windup_left > 0.0, "awake": e.awake,
 		})
 	var projectiles := []
 	for q in _projectiles:
@@ -201,6 +261,7 @@ func snapshot() -> Dictionary:
 	var level := {
 		"phase": _phase, "wave": _wave, "waves": _waves().size(),
 		"breather_left": _breather_left, "outcome": _outcome, "time": _tick * DT,
+		"explore": _explore, "areas_cleared": _areas_cleared(), "areas_total": _group_areas.size(),
 	}
 	return {"tick": _tick, "players": players, "enemies": enemies, "projectiles": projectiles, "zones": _zones.duplicate(true),
 		"level": level, "events": _events.duplicate(true)}
@@ -445,15 +506,19 @@ func _damage(p: PlayerState, base: float) -> float:
 func _update_enemy(e: EnemyState) -> void:
 	e.attack_cooldown = _tick_down(e.attack_cooldown)
 	e.armor_broken_left = _tick_down(e.armor_broken_left)
+	e.replan_left = _tick_down(e.replan_left)
 	if e.stun_left > 0.0:
 		e.stun_left = _tick_down(e.stun_left)
 		e.windup_left = 0.0
 		return
-	var target := _nearest_living_player(e.position)
+	if not e.awake:
+		return  # waiting in its Area
+	var target := _enemy_target(e)
+	var a: Dictionary = e.attack
 	if target == null:
 		e.windup_left = 0.0
+		_search(e)
 		return
-	var a: Dictionary = e.attack
 	if e.windup_left > 0.0:
 		e.windup_left = _tick_down(e.windup_left)
 		if e.windup_left == 0.0:
@@ -461,14 +526,111 @@ func _update_enemy(e: EnemyState) -> void:
 			if _clear_line(e.position, target.position):
 				_enemy_fire(e, target)
 		return
-	var to_target := target.position - e.position
 	var stop: float = maxf(a["keep_distance"], e.radius + Tuning.PLAYER_RADIUS)
-	var gap := to_target.length() - stop
-	if gap > 0.0:
-		e.position = _move_body(e.position + to_target.normalized() * minf(e.speed * DT, gap), e.radius)
+	if e.position.distance_to(target.position) > stop:
+		_walk_toward(e, target.position, stop)
 	if e.attack_cooldown == 0.0 and e.position.distance_to(target.position) <= a["reach"] \
 			and _clear_line(e.position, target.position):
 		e.windup_left = a["windup"]
+
+
+## Who an awake enemy goes after: in waves, the nearest living player; on an
+## explored map, the nearest one it can see (remembering where it saw them).
+func _enemy_target(e: EnemyState) -> PlayerState:
+	if not _explore:
+		return _nearest_living_player(e.position)
+	var best: PlayerState = null
+	for p in _players:
+		if _sees(e, p) and (best == null or e.position.distance_squared_to(p.position) < e.position.distance_squared_to(best.position)):
+			best = p
+	if best != null:
+		e.last_seen = best.position
+		e.calm_left = Tuning.ENEMY_AI["calm_down"]
+	return best
+
+
+## Whether an enemy can see a player: standing, within sight (farther once
+## awake), no rock or map edge between, and not hidden in plants (an awake
+## enemy still sees a player in plants within track_range).
+func _sees(e: EnemyState, p: PlayerState) -> bool:
+	if p.is_downed():
+		return false
+	var d := e.position.distance_to(p.position)
+	var sight: float = Tuning.ENEMIES[e.kind]["sight"] * (Tuning.ENEMY_AI["awake_sight"] if e.awake else 1.0)
+	if d > sight:
+		return false
+	if _in_cover(p.position) and not (e.awake and d <= Tuning.ENEMY_AI["track_range"]):
+		return false
+	return _clear_line(e.position, p.position)
+
+
+## Nobody in sight: walk to where it last saw someone, then wait there; after
+## calm_down seconds it goes back to waiting.
+func _search(e: EnemyState) -> void:
+	if e.last_seen != null:
+		if e.position.distance_to(e.last_seen) > 20.0:
+			_walk_toward(e, e.last_seen, 0.0)
+			return
+		e.last_seen = null
+	e.calm_left = _tick_down(e.calm_left)
+	if e.calm_left == 0.0:
+		e.awake = false
+		e.path = PackedVector2Array()
+
+
+## A group with any member waiting wakes together when any member sees a
+## player or was hurt; each waking member then knows where that player is.
+## Only living members count (a groupmate that died awake must not keep the
+## rest from waking: playtest bug, 2026-11-28).
+func _update_waking() -> void:
+	for name: String in _groups:
+		var members: Array = (_groups[name] as Array).filter(func(e: EnemyState) -> bool: return e.health > 0.0)
+		_groups[name] = members
+		if not members.any(func(e: EnemyState) -> bool: return not e.awake):
+			continue
+		var seen: PlayerState = null
+		var hurt := false
+		for e: EnemyState in members:
+			hurt = hurt or e.was_hurt
+			for p in _players:
+				if _sees(e, p):
+					seen = p
+		if seen == null and not hurt:
+			continue
+		if seen == null:
+			seen = _nearest_living_player((members[0] as EnemyState).position)
+		var ids := []
+		for e: EnemyState in members:
+			if e.awake:
+				e.was_hurt = false
+				continue
+			e.awake = true
+			e.was_hurt = false
+			e.calm_left = Tuning.ENEMY_AI["calm_down"]
+			e.last_seen = seen.position if seen != null else null
+			ids.append(e.id)
+		_events.append({"type": "alert", "enemies": ids})
+
+
+## One step toward goal, stopping stop units short: straight when the way is
+## clear, otherwise along a grid path round Barriers (replanned now and then).
+func _walk_toward(e: EnemyState, goal: Vector2, stop: float) -> void:
+	var next := goal
+	if _grid != null and not _walk_clear(e.position, goal, e.radius):
+		if e.path.is_empty() or e.replan_left == 0.0:
+			e.path = _find_path(e.position, goal)
+			e.replan_left = Tuning.ENEMY_AI["replan"]
+		while not e.path.is_empty() and e.position.distance_to(e.path[0]) < 12.0:
+			e.path.remove_at(0)
+		if not e.path.is_empty():
+			next = e.path[0]
+			stop = 0.0
+	else:
+		e.path = PackedVector2Array()
+	var to := next - e.position
+	var step := minf(e.speed * DT, maxf(to.length() - stop, 0.0))
+	if step > 0.0:
+		e.position = _move_body(e.position + to.normalized() * step, e.radius)
 
 
 func _enemy_fire(e: EnemyState, target: PlayerState) -> void:
@@ -560,6 +722,14 @@ func _update_level() -> void:
 		return
 	if _players.all(func(p: PlayerState) -> bool: return p.is_downed()):
 		_finish("failed")
+		return
+	if _explore:
+		var fighting := _enemies.any(func(e: EnemyState) -> bool: return e.awake)
+		if _phase == "fight" and not fighting:
+			_end_fight()
+		_phase = "fight" if fighting else "breather"
+		if _enemies.is_empty():
+			_finish("won")
 		return
 	if _waves().is_empty():
 		return
@@ -674,7 +844,7 @@ func _load_map(map: Dictionary) -> void:
 				_blockers.append(poly)
 				_blocker_boxes.append(box)
 			"cover":
-				pass  # hides players from enemies from ticket 24; blocks nothing
+				_covers.append(poly)  # hides players from waiting enemies; blocks nothing
 			_:
 				assert(false, "Unknown Barrier kind: %s" % b["kind"])
 
@@ -792,6 +962,116 @@ func _clear_line(a: Vector2, b: Vector2) -> bool:
 	return _solid_distance(a, b) == INF
 
 
+func _in_cover(pos: Vector2) -> bool:
+	for poly in _covers:
+		if Geometry2D.is_point_in_polygon(pos, poly):
+			return true
+	return false
+
+
+func _areas_cleared() -> Array:
+	var alive := {}
+	for e in _enemies:
+		alive[e.area] = true
+	var out := []
+	for a: String in _group_areas:
+		if not alive.has(a):
+			out.append(a)
+	return out
+
+
+## True when a body of this radius can walk straight from a to b: no Solid or
+## Gap Barrier, hole or map edge crosses the line, or lines radius to each side.
+func _walk_clear(a: Vector2, b: Vector2, radius: float) -> bool:
+	var side := (b - a).normalized().orthogonal() * radius * 0.9
+	for off in [Vector2.ZERO, side, -side]:
+		if _first_hit(_blockers, _blocker_boxes, a + off, b + off) != INF:
+			return false
+		for poly in _ground:
+			if _first_hit([poly], [Rect2(-1e9, -1e9, 2e9, 2e9)], a + off, b + off) != INF:
+				return false
+	return true
+
+
+## How far along from -> to the first edge of these polygons is (INF if none).
+func _first_hit(polys: Array, boxes: Array, from: Vector2, to: Vector2) -> float:
+	var best := INF
+	var seg := Rect2(from, Vector2.ZERO).expand(to)
+	for i in polys.size():
+		if not (boxes[i] as Rect2).intersects(seg, true):
+			continue
+		var poly: PackedVector2Array = polys[i]
+		for k in poly.size():
+			var hit: Variant = Geometry2D.segment_intersects_segment(from, to, poly[k], poly[(k + 1) % poly.size()])
+			if hit != null:
+				best = minf(best, from.distance_to(hit))
+	return best
+
+
+## A grid over the map's ground for enemy paths: a cell is open when an enemy
+## standing at its center would be on the ground, clear of Barriers and edges.
+func _build_grid() -> void:
+	if _ground.is_empty():
+		return
+	var cell: float = Tuning.ENEMY_AI["grid_cell"]
+	var margin := 18.0
+	var bounds := _box_of(_ground[0])
+	for poly in _ground:
+		bounds = bounds.merge(_box_of(poly))
+	_grid_origin = bounds.position
+	_grid = AStarGrid2D.new()
+	_grid.region = Rect2i(0, 0, ceili(bounds.size.x / cell) + 1, ceili(bounds.size.y / cell) + 1)
+	_grid.cell_size = Vector2(cell, cell)
+	_grid.offset = _grid_origin
+	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_grid.update()
+	for x in _grid.region.size.x:
+		for y in _grid.region.size.y:
+			var c := _grid_origin + Vector2(x, y) * cell
+			_grid.set_point_solid(Vector2i(x, y), not _open_spot(c, margin))
+
+
+func _open_spot(c: Vector2, margin: float) -> bool:
+	var on_ground := false
+	for poly in _ground:
+		if Geometry2D.is_point_in_polygon(c, poly):
+			on_ground = c.distance_to(_closest_on_outline(poly, c)) >= margin
+			break
+	if not on_ground:
+		return false
+	for i in _blockers.size():
+		if not _blocker_boxes[i].grow(margin).has_point(c):
+			continue
+		if Geometry2D.is_point_in_polygon(c, _blockers[i]) or c.distance_to(_closest_on_outline(_blockers[i], c)) < margin:
+			return false
+	return true
+
+
+## Waypoints from one spot to another round Barriers (empty if there is no way).
+func _find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var a := _nearest_open_cell(from)
+	var b := _nearest_open_cell(to)
+	if a == Vector2i(-1, -1) or b == Vector2i(-1, -1):
+		return PackedVector2Array()
+	var path := _grid.get_point_path(a, b, true)
+	if path.size() > 0:
+		path.remove_at(0)  # the cell it is standing in
+	path.append(to)
+	return path
+
+
+func _nearest_open_cell(pos: Vector2) -> Vector2i:
+	var cell: float = Tuning.ENEMY_AI["grid_cell"]
+	var c := Vector2i(roundi((pos.x - _grid_origin.x) / cell), roundi((pos.y - _grid_origin.y) / cell))
+	for r in 4:
+		for dx in range(-r, r + 1):
+			for dy in range(-r, r + 1):
+				var q := c + Vector2i(dx, dy)
+				if _grid.is_in_boundsv(q) and not _grid.is_point_solid(q):
+					return q
+	return Vector2i(-1, -1)
+
+
 func _area_at(pos: Vector2) -> String:
 	for area in _areas:
 		if Geometry2D.is_point_in_polygon(pos, area["polygon"]):
@@ -884,6 +1164,15 @@ class EnemyState:
 	var stun_left := 0.0
 	var armor: Dictionary  # {damage_taken, break}, empty for no armor
 	var armor_broken_left := 0.0
+	# Explored maps (ticket 24):
+	var awake := true  # false while waiting in its Area
+	var group := ""
+	var area := ""
+	var was_hurt := false  # hurt since it last woke: wakes its group
+	var last_seen: Variant = null  # Vector2: where it last saw a player
+	var calm_left := 0.0  # nobody in sight: goes back to waiting when this runs out
+	var path := PackedVector2Array()
+	var replan_left := 0.0
 
 	func _init(p_id: int, p_kind: String, p_position: Vector2) -> void:
 		var stats: Dictionary = Tuning.ENEMIES[p_kind]
@@ -902,6 +1191,7 @@ class EnemyState:
 		if armor_state() == "intact":
 			amount *= armor["damage_taken"]
 		health = maxf(health - amount, 0.0)
+		was_hurt = true
 
 	func break_armor() -> void:
 		if not armor.is_empty():

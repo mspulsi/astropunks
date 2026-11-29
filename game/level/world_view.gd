@@ -19,9 +19,9 @@ const SPARK_LIFE := 0.12
 ## The aim guide: a short band as wide as the shot, fading out.
 const AIM_GUIDE_LENGTH := 130.0
 const ARMOR_STEEL := Color("c9d3de")
-## Enemy attacks (ticket 29): a warning glow while winding up, acid-yellow globs,
-## and lobs with a red landing marker that fills as they fall.
-const WINDUP := Color("ffd54a")
+## Enemy attacks (ticket 29): the body flashing brighter while winding up,
+## acid-yellow globs, and lobs with a red landing marker that fills as they fall.
+const WINDUP_GLOW := Color("fff1b0")
 const GLOB := Color("d4f046")
 const LOB_SHOT := Color("ff9a3c")
 const DANGER := Color("ff4d4d")
@@ -77,6 +77,7 @@ var _covers: Array[PackedVector2Array] = []
 var _leaves: Array[Vector3] = []  # x, y, radius of the leaf blobs drawn on Cover
 var _areas: Array[Dictionary] = []  # {polygon, style, closed (outline), details: [Vector3], tiles: [Rect2], rings: {center, radii}}
 var _stars: Array[Vector3] = []  # x, y, size
+var _alerts := {}  # enemy id -> seconds left showing its "!" (it just woke)
 var _swing_way := {}  # player id -> 1 or -1, the side their last slash was swung from
 
 
@@ -95,7 +96,12 @@ func set_map(map: Dictionary) -> void:
 		bounds = box if bounds.size == Vector2.ZERO else bounds.merge(box)
 		var closed := poly.duplicate()
 		closed.append(poly[0])
-		var info := {"polygon": poly, "style": style, "closed": closed, "details": [], "tiles": [], "rings": {}}
+		# Each Area gets its own slight tint of its style's floor, so neighbours
+		# of the same style still read as different places (ticket 24).
+		var hue := float(absi(hash(area["name"])) % 360) / 360.0
+		var floor_color: Color = STYLES.get(style, STYLES["open"])["floor"]
+		floor_color = floor_color.lerp(Color.from_hsv(hue, 0.4, floor_color.v), 0.22)
+		var info := {"polygon": poly, "style": style, "closed": closed, "details": [], "tiles": [], "rings": {}, "floor": floor_color}
 		match style:
 			"interior":
 				# Floor plates: grid squares wholly inside the Area.
@@ -186,6 +192,9 @@ func push_snapshot(snapshot: Dictionary) -> void:
 				_effects.append({"type": "blast", "at": ev["position"], "radius": ev["radius"], "age": 0.0, "life": 0.35})
 			"killed":
 				_effects.append({"type": "killed", "at": ev["position"], "age": 0.0, "life": 0.3})
+			"alert":
+				for id: int in ev["enemies"]:
+					_alerts[id] = 0.9
 			"player_hit":
 				_effects.append({"type": "player_hit", "at": ev["position"], "age": 0.0, "life": 0.25})
 			"splash":
@@ -212,6 +221,10 @@ func set_alpha(alpha: float) -> void:
 
 
 func _process(delta: float) -> void:
+	for id in _alerts.keys():
+		_alerts[id] -= delta
+		if _alerts[id] <= 0.0:
+			_alerts.erase(id)
 	for e in _effects:
 		e["age"] += delta
 	_effects = _effects.filter(func(e: Dictionary) -> bool: return e["age"] < e["life"])
@@ -328,6 +341,13 @@ func _draw() -> void:
 		var r_enemy: float = kind["radius"]
 		var stunned: bool = g.get("stunned", false)
 		var body := UI.ENEMY if g["kind"] == "grunt" else UI.ENEMY.darkened(0.35)
+		var asleep: bool = not g.get("awake", true)
+		if asleep:
+			body = Color(body.darkened(0.35).lerp(UI.MUTED, 0.3), 0.75)  # dimmed: hasn't noticed you
+		if g.get("winding", false) and not stunned:
+			# About to fire: the body brightens in and out (playtest: no ring or "!").
+			var pulse := 0.5 - 0.5 * cos(Time.get_ticks_msec() / 70.0)
+			body = body.lerp(WINDUP_GLOW, 0.15 + 0.4 * pulse)
 		draw_circle(pos, r_enemy, body.lerp(UI.MUTED, 0.55) if stunned else body)
 		draw_arc(pos, r_enemy, 0, TAU, 24, BODY_EDGE, 2.0)
 		match g.get("armor", "none"):
@@ -337,8 +357,8 @@ func _draw() -> void:
 				_armor_broken(pos, r_enemy, g.get("armor_back_in", 0.0) / kind["armor"]["break"])
 		if stunned:
 			_stun_mark(pos, r_enemy + (6.0 if g.get("armor", "none") != "none" else 0.0))
-		elif g.get("winding", false):
-			_windup_mark(pos, r_enemy)
+		elif _alerts.has(g["id"]):
+			_alert_mark(pos, r_enemy, _alerts[g["id"]])
 		if g["health"] < g["max_health"]:
 			var w := r_enemy * 2.3
 			_bar(pos + Vector2(-w / 2.0, -r_enemy - 12), w, g["health"] / g["max_health"], UI.ENEMY)
@@ -401,7 +421,7 @@ func _draw_map_ground(seen: Rect2) -> void:
 		var st: Dictionary = STYLES.get(a["style"], STYLES["open"])
 		draw_polyline(a["closed"], st["rim"], st["rim_width"] * 2.0, true)
 	for a in _areas:
-		draw_colored_polygon(a["polygon"], STYLES.get(a["style"], STYLES["open"])["floor"])
+		draw_colored_polygon(a["polygon"], a["floor"])
 	for a in _areas:
 		var detail: Color = STYLES.get(a["style"], STYLES["open"])["detail"]
 		for d: Vector3 in a["details"]:
@@ -620,13 +640,13 @@ func _armor_broken(pos: Vector2, radius: float, left: float) -> void:
 		draw_arc(pos, radius + 9.0, -PI / 2, -PI / 2 + TAU * back, 32, Color(ARMOR_STEEL, 0.6), 2.0)
 
 
-## About to fire: a pulsing warning ring and a "!" above the enemy.
-func _windup_mark(pos: Vector2, radius: float) -> void:
-	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 60.0)
-	draw_arc(pos, radius + 5.0 + 3.0 * pulse, 0, TAU, 24, Color(WINDUP, 0.6 + 0.4 * pulse), 3.0)
-	var top := pos + Vector2(0, -radius - 22.0)
-	draw_line(top, top + Vector2(0, 9), WINDUP, 4.0)
-	draw_circle(top + Vector2(0, 14), 2.2, WINDUP)
+## Just woke (spotted a player): a red "!" popping up above the enemy.
+func _alert_mark(pos: Vector2, radius: float, left: float) -> void:
+	var pop := 1.0 + 0.4 * clampf((left - 0.7) / 0.2, 0.0, 1.0)
+	var top := pos + Vector2(0, -radius - 26.0)
+	draw_circle(top + Vector2(0, 6), 13.0 * pop, Color(DANGER, 0.9))
+	draw_line(top, top + Vector2(0, 8) * pop, Color.WHITE, 4.0)
+	draw_circle(top + Vector2(0, 12.5 * pop), 2.2, Color.WHITE)
 
 
 ## A glob: an acid-yellow blob with a short trail. A lob: a shadow sliding

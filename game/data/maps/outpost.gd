@@ -20,8 +20,13 @@ extends RefCounted
 ##                       walls), "forest" or "arena".
 ##   barriers: [{kind: "solid" | "gap" | "cover", points: [Vector2]}]
 ##                       simple polygons (convex or not, no self-crossing)
-##   spawns: [Vector2]   where waves come from (the nearest one far enough
-##                       from the Party), until enemies are placed in Areas (ticket 24)
+##   groups: [{area, at, enemies: {kind: count}, per_extra_player: {kind: extra
+##            per extra player, rounded down}, group (entries sharing a name wake
+##            together; default: each its own), awake (starts hunting the Party)}]
+##                       enemies waiting in their Areas from the start (ticket 24);
+##                       a map with groups has no waves, and is won when all are beaten
+##   spawns: [Vector2]   where waves come from on a map without groups (the nearest
+##                       one far enough from the Party)
 
 const MAP := {
 	"start": Vector2(0, 1400),
@@ -73,6 +78,18 @@ const MAP := {
 		{"kind": "solid", "points": [Vector2(0, -1748), Vector2(20, -1740), Vector2(28, -1720), Vector2(20, -1700), Vector2(0, -1692), Vector2(-20, -1700), Vector2(-28, -1720), Vector2(-20, -1740)]},
 		{"kind": "solid", "points": [Vector2(220, -1968), Vector2(240, -1960), Vector2(248, -1940), Vector2(240, -1920), Vector2(220, -1912), Vector2(200, -1920), Vector2(192, -1940), Vector2(200, -1960)]},
 		{"kind": "solid", "points": [Vector2(-220, -1968), Vector2(-200, -1960), Vector2(-192, -1940), Vector2(-200, -1920), Vector2(-220, -1912), Vector2(-240, -1920), Vector2(-248, -1940), Vector2(-240, -1960)]},
+	],
+	"groups": [
+		{"area": "Landing Clearing", "at": Vector2(-300, 820), "enemies": {"grunt": 2}, "per_extra_player": {"grunt": 0.5}},
+		{"area": "Station Hub", "at": Vector2(0, 60), "enemies": {"grunt": 3}, "per_extra_player": {"grunt": 0.5}},
+		{"area": "Storage", "at": Vector2(-790, 150), "enemies": {"grunt": 2, "armored": 1}, "per_extra_player": {"grunt": 0.5}},
+		{"area": "Service Tunnel", "at": Vector2(-145, -380), "enemies": {"grunt": 1}},
+		{"area": "Service Tunnel", "at": Vector2(145, -380), "enemies": {"grunt": 1}},
+		{"area": "Alien Forest", "at": Vector2(-450, -900), "enemies": {"grunt": 2, "armored": 1}, "per_extra_player": {"grunt": 0.5}},
+		{"area": "Alien Forest", "at": Vector2(420, -780), "enemies": {"grunt": 2}, "per_extra_player": {"grunt": 0.5}},
+		{"area": "Alien Forest", "at": Vector2(-60, -1320), "enemies": {"grunt": 2, "armored": 1}, "per_extra_player": {"grunt": 0.5, "armored": 0.25}},
+		# Stand-in for the boss (ticket 18).
+		{"area": "Boss Arena", "at": Vector2(0, -1940), "enemies": {"grunt": 3, "armored": 2}, "per_extra_player": {"grunt": 0.5, "armored": 0.25}},
 	],
 	"spawns": [
 		Vector2(-100, 900), Vector2(0, 100), Vector2(-800, 150), Vector2(-145, -320), Vector2(145, -320),

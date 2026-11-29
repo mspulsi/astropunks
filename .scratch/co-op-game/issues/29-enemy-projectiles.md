@@ -27,3 +27,4 @@
   - **Visuals:** a pulsing yellow ring and "!" while winding up; acid-yellow globs; lobs with a ground shadow, an arcing shot and a red landing circle that fills as it falls; sparks for hits, splashes and fizzles.
   - **Tests:** 11 in `tests/test_enemy_attacks.gd`, mutation-checked (9 caught, after adding separate tests for winding up without a line and firing after the target ducks behind rock, which had covered for each other). The four contact-damage tests were replaced.
   - **Also in this commit:** tickets 30 (a different basic attack per Role, sword-and-shield Support/Tank), 31 (aimable ability stick) and 32 (new enemy types, needs a design pass), with the spec's stories 40, 42, 44, 77 and 78 updated.
+- 2026-11-28: Wind-up look changed in playtesting (committed with ticket 24): no ring and "!" over an enemy about to fire; its body brightens in and out instead.

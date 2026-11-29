@@ -3,6 +3,7 @@ extends Screen
 ## (Recording it as a Level Result comes with ticket 04.)
 ##
 ## args: outcome ("won" | "failed"), time (s), waves, waves_cleared, kills,
+## areas, areas_cleared (explored map Levels, instead of waves), level,
 ## party_size, role, reason ("host_lost" when the Host left), networked,
 ## net ({ping, lost, stalls, is_host}: network quality, for playtests).
 
@@ -19,8 +20,9 @@ func build() -> void:
 	var rows := [
 		["Outcome", "Won" if won else "Failed"],
 		["Time", "%d:%02d" % [secs / 60, secs % 60]],
-		["Waves cleared", "%d / %d" % [args.get("waves_cleared", 0), args.get("waves", 0)]],
-		["Grunts defeated", str(args.get("kills", 0))],
+		["Areas cleared", "%d / %d" % [args.get("areas_cleared", 0), args.get("areas", 0)]] if args.get("areas", 0) > 0
+			else ["Waves cleared", "%d / %d" % [args.get("waves_cleared", 0), args.get("waves", 0)]],
+		["Enemies defeated", str(args.get("kills", 0))],
 		["Party size", str(args.get("party_size", 1))],
 	]
 	var net: Dictionary = args.get("net", {})
@@ -41,7 +43,7 @@ func build() -> void:
 		if args.get("networked", false):
 			navigate.emit("lan_test", {"_replace_top": true})
 		else:
-			navigate.emit("level", {"role": args.get("role", "damager"), "_replace_top": true}))
+			navigate.emit("level", {"role": args.get("role", "damager"), "level": args.get("level", "practice"), "_replace_top": true}))
 	root.add_child(again)
 	var home := button("Back to Home", "Primary")
 	home.pressed.connect(func(): navigate.emit("home", {"_root": true}))

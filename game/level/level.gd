@@ -37,6 +37,8 @@ var _health_text: Label
 var _status: Label
 var _leave: Button
 var _big: Label
+var _banner: Label  # an Area's name, shown the first time you enter it (ticket 24)
+var _visited := {}  # Area names this player has entered
 var _panel: PanelContainer
 var _panel_title: Label
 var _panel_body: Label
@@ -173,7 +175,15 @@ func _build_hud() -> void:
 	v.add_child(_panel_title)
 	_panel_body = label("", true, 15)
 	_panel_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	for l in [_health_text, _net_info, _status, _big]:
+	_banner = label("", false, 30)
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_banner.offset_top = 70
+	_banner.offset_bottom = 120
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.modulate.a = 0.0
+	add_child(_banner)
+	for l in [_health_text, _net_info, _status, _big, _banner]:
 		_over_world(l)
 	_panel_body.custom_minimum_size.x = 400
 	v.add_child(_panel_body)
@@ -181,7 +191,8 @@ func _build_hud() -> void:
 
 
 func _countdown() -> void:
-	for t in ["3", "2", "1", "Fight!"]:
+	var go := "Explore!" if not Simulation.map_of(_def).get("groups", []).is_empty() else "Fight!"
+	for t in ["3", "2", "1", go]:
 		_big.text = t
 		await get_tree().create_timer(0.7).timeout
 		if not is_inside_tree():
@@ -302,7 +313,17 @@ func _on_host_lost() -> void:
 	_finish({
 		"outcome": "failed", "reason": "host_lost", "time": level.get("time", 0.0),
 		"waves": level.get("waves", 0), "waves_cleared": maxi(level.get("wave", 1) - 1, 0), "kills": _kills,
+		"areas": level.get("areas_total", 0), "areas_cleared": level.get("areas_cleared", []).size(),
 	})
+
+
+## Shows an Area's name across the top for a moment, the first time this player enters it.
+func _show_banner(area: String) -> void:
+	_banner.text = area
+	var t := create_tween()
+	t.tween_property(_banner, "modulate:a", 1.0, 0.3)
+	t.tween_interval(1.6)
+	t.tween_property(_banner, "modulate:a", 0.0, 0.8)
 
 
 func _toast(text: String) -> void:
@@ -373,9 +394,18 @@ func _on_snapshot(snap: Dictionary) -> void:
 		_controls.ability_cooldown_fraction = me["ability_cooldown"] / Tuning.ABILITIES[ability]["cooldown"]
 
 	var level: Dictionary = snap["level"]
-	var where: String = me.get("area", "")
-	where = where + " · " if where != "" else ""
-	match level["phase"]:
+	var area: String = me.get("area", "")
+	if area != "" and not _visited.has(area):
+		_visited[area] = true
+		_show_banner(area)
+	var where: String = area + " · " if area != "" else ""
+	if me.get("hidden", false):
+		where = "Hidden · " + where
+	match level["phase"] if not level.get("explore", false) else "explore":
+		"explore":
+			var cleared := "%d / %d Areas cleared" % [level["areas_cleared"].size(), level["areas_total"]]
+			_status.text = where + cleared
+			_panel.visible = false
 		"fight":
 			_status.text = where + ("Wave %d / %d" % [level["wave"], level["waves"]] if level["wave"] > 0 else "")
 			_panel.visible = false
@@ -397,6 +427,7 @@ func _on_snapshot(snap: Dictionary) -> void:
 		var result := {
 			"outcome": level["outcome"], "time": level["time"], "waves": level["waves"],
 			"waves_cleared": level["waves"] if won else maxi(level["wave"] - 1, 0), "kills": _kills,
+			"areas": level.get("areas_total", 0), "areas_cleared": level.get("areas_cleared", []).size(),
 		}
 		if _mode == "host":
 			Net.send_end(result)
@@ -412,7 +443,7 @@ func _finish(result: Dictionary) -> void:
 	var won: bool = result.get("outcome") == "won"
 	if won:
 		_panel_title.text = "Level cleared!"
-		_panel_body.text = "All %d waves defeated." % result.get("waves", 0)
+		_panel_body.text = "Every enemy defeated." if result.get("areas", 0) > 0 else "All %d waves defeated." % result.get("waves", 0)
 	elif result.get("reason") == "host_lost":
 		_panel_title.text = "The Host left"
 		_panel_body.text = "Without the Host's phone the Level can't go on, so it fails."
@@ -429,7 +460,8 @@ func _finish(result: Dictionary) -> void:
 	_close_net()
 	UI.set_landscape(false)
 	var end := result.duplicate()
-	end.merge({"party_size": _party.size(), "role": _role, "networked": _mode != "solo", "_replace_top": true}, true)
+	end.merge({"party_size": _party.size(), "role": _role, "level": args.get("level", "practice"),
+		"networked": _mode != "solo", "_replace_top": true}, true)
 	if _mode != "solo":
 		end["net"] = {"ping": _ping_sum / maxi(_ping_count, 1), "lost": _lost_percent(), "stalls": _stalls,
 			"is_host": _mode == "host"}
