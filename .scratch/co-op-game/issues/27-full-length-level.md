@@ -2,7 +2,7 @@
 
 **What to build:** The first real Level: a hand-built, branching map that takes a typical Party 10-20 minutes, mixing grunts and armored enemies across its Areas, with Beacons along the way and the boss Area at the end. Routes branch so the Party chooses where to go, with at least one optional side Area. Objectives beyond beating enemies are the longer-term vision (spec Further Notes) and not part of this ticket.
 
-**Blocked by:** 18 (Boss Fight), 25 (Line of sight for players), 26 (Beacons and Checkpoints)
+**Blocked by:** 18 (Boss Fight), 26 (Beacons and Checkpoints) (25, line of sight, is on hold and no longer blocks it)
 
 **Status:** ready-for-agent
 

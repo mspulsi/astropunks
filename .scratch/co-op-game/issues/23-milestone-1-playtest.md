@@ -9,6 +9,6 @@
 **Needs from the human:** gathering players and devices and playing several full Levels.
 
 - [ ] A full Level is played from Lobby to win and to fail, including at least one restart from a Beacon
-- [ ] A playtest note records how each Role felt, whether armor-break-then-blast and revives created real teamwork, how exploring the map felt (branching, Barriers, line of sight, enemies waking), the boss difficulty, Level length, and any network issues
+- [ ] A playtest note records how each Role felt, whether armor-break-then-blast and revives created real teamwork, how exploring the map felt (branching, Barriers, enemies waking), the boss difficulty, Level length, and any network issues
 - [ ] Tuning values are updated in `tuning.gd` and the note records the changes
 - [ ] A list of what comes after Milestone 1 is written, ready to be sliced

@@ -5,6 +5,15 @@ extends Node2D
 ## 30 Hz simulation ticks look smooth at the display's frame rate.
 
 const Tuning := preload("res://sim/tuning.gd")
+const Sight := preload("res://level/sight.gd")
+## Line of sight on maps (ticket 25, ON HOLD since 2026-11-29): rock and the
+## map's edge cast shadows and hide enemies behind them. The user found it
+## interesting but isn't sure it's wanted, so it's switched off; flip this to
+## try it again. (Blacking out unexplored ground was dropped: with a phone-sized
+## view it adds nothing; it's a minimap idea, see the spec's Further Notes.)
+const LINE_OF_SIGHT := false
+const SIGHT_RADIUS := 720.0  # how far the local player sees (covers the screen)
+const OUT_OF_SIGHT := Color(0.04, 0.05, 0.09, 0.5)
 const ROLE_INDEX := {"damager": 0, "support_tank": 1, "healer_enhancer": 2}
 ## World area visible on screen (the limited view), the same on every device:
 ## about 1250 x 575 units on a phone in landscape, squarer on an iPad.
@@ -79,6 +88,9 @@ var _leaves: Array[Vector3] = []  # x, y, radius of the leaf blobs drawn on Cove
 var _areas: Array[Dictionary] = []  # {polygon, style, closed (outline), details: [Vector3], tiles: [Rect2], rings: {center, radii}}
 var _stars: Array[Vector3] = []  # x, y, size
 var _alerts := {}  # enemy id -> seconds left showing its "!" (it just woke)
+var _sight: Sight = null  # maps only
+var _visible := PackedVector2Array()  # the local player's visible area
+var _visible_from := Vector2.INF  # where it was worked out from
 var _swing_way := {}  # player id -> 1 or -1, the side their last slash was swung from
 
 
@@ -87,6 +99,8 @@ var _swing_way := {}  # player id -> 1 or -1, the side their last slash was swun
 func set_map(map: Dictionary) -> void:
 	if map.is_empty():
 		return
+	if LINE_OF_SIGHT:
+		_sight = Sight.new(map)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 16
 	var bounds := Rect2()
@@ -336,8 +350,12 @@ func _draw() -> void:
 			"fizzle":
 				draw_circle(e["at"], 4.0 + 6.0 * t, Color(GLOB, 0.6 * (1.0 - t)))
 
+	var eye := _my_position()
+	_update_sight(eye)
 	for g in _lerped("enemies"):
 		var pos: Vector2 = g["position"]
+		if not _in_sight(eye, pos):
+			continue  # out of the local player's sight: not drawn
 		var kind: Dictionary = Tuning.ENEMIES.get(g["kind"], Tuning.ENEMIES["grunt"])
 		var r_enemy: float = kind["radius"]
 		var stunned: bool = g.get("stunned", false)
@@ -405,14 +423,43 @@ func _draw() -> void:
 	for i in _leaves.size():
 		var leaf := _leaves[i]
 		draw_circle(Vector2(leaf.x, leaf.y), leaf.z, Color(COVER_LEAF[i % COVER_LEAF.size()], 0.6))
-	# Your own view stays clear: you always see yourself, even in the plants.
-	if not my_body.is_empty() and not _covers.is_empty():
+	_draw_sight(eye, seen)
+	# Your own view stays clear: you always see yourself, even in the plants or shadow.
+	if not my_body.is_empty() and (not _covers.is_empty() or _sight != null):
 		draw_circle(my_body["pos"], r_player, Color(my_body["color"], 0.85))
 		draw_arc(my_body["pos"], r_player + 3, 0, TAU, 32, Color.WHITE, 2.0)
 
 	for e in _effects:
 		if e["type"] == "shot":
 			_shot(e)
+
+
+# --- line of sight (ticket 25) ---------------------------------------------------
+
+## Works out the visible area again once the player has moved a little.
+func _update_sight(eye: Vector2) -> void:
+	if _sight == null or eye.distance_to(_visible_from) < 6.0:
+		return
+	_visible_from = eye
+	_visible = _sight.visible_polygon(eye, SIGHT_RADIUS)
+
+
+func _in_sight(eye: Vector2, pos: Vector2) -> bool:
+	if _sight == null:
+		return true
+	return eye.distance_to(pos) <= SIGHT_RADIUS and _sight.can_see(eye, pos)
+
+
+## Dims everything outside the visible area (one shadow per gap between rays,
+## so they never overlap).
+func _draw_sight(eye: Vector2, seen: Rect2) -> void:
+	if _sight == null or _visible.size() < 3:
+		return
+	var far := seen.size.length() + SIGHT_RADIUS
+	for i in _visible.size():
+		var a := _visible[i]
+		var b := _visible[(i + 1) % _visible.size()]
+		draw_colored_polygon(PackedVector2Array([a, b, eye + eye.direction_to(b) * far, eye + eye.direction_to(a) * far]), OUT_OF_SIGHT)
 
 
 ## Space and stars off the map, then each Area: its rim first (so only the part
