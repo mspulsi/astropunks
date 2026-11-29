@@ -61,7 +61,8 @@ func _show_party(players: Array) -> void:
 
 func _on_started(me: int, party: Array, level: String) -> void:
 	_leaving_for_level = true
-	navigate.emit("level", {"net": "client", "me": me, "party": party, "level": level, "via": "lobby", "_replace_top": true})
+	navigate.emit("level", {"net": "client", "me": me, "party": party, "level": level, "via": "lobby",
+		"rejoined": Net.joined_mid_level(), "_replace_top": true})
 
 
 func _on_host_lost() -> void:

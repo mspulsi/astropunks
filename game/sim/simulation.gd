@@ -81,6 +81,7 @@ const _EPSILON := 0.000001
 
 var _tick := 0
 var _players: Array[PlayerState] = []
+var _party_size := 1  # the Party at the start: difficulty keeps scaling to it (ticket 22)
 var _enemies: Array[EnemyState] = []
 var _next_enemy_id := 1
 var _projectiles: Array[Dictionary] = []
@@ -115,6 +116,7 @@ var _grid_origin := Vector2.ZERO
 func _init(party: Array, level := {}) -> void:
 	assert(party.size() >= 1 and party.size() <= Tuning.MAX_PARTY, "Party must have 1-%d players" % Tuning.MAX_PARTY)
 	_load_map(map_of(level))
+	_party_size = party.size()
 	var start: Vector2 = _map.get("start", Vector2.ZERO)
 	for i in party.size():
 		var entry: Dictionary = party[i]
@@ -165,7 +167,7 @@ func _add_enemy(kind: String, position: Vector2) -> EnemyState:
 ## shared by entries that wake together; default: its own), awake (starts
 ## hunting the Party, like an ambush)}.
 func _place_groups() -> void:
-	var extra := _players.size() - 1
+	var extra := _party_size - 1
 	var entries: Array = _map.get("groups", [])
 	for i in entries.size():
 		var g: Dictionary = entries[i]
@@ -191,6 +193,14 @@ func _place_groups() -> void:
 			_groups[name].append(e)
 		if g.has("area"):
 			_group_areas[g["area"]] = true
+
+
+## Removes a player's character (the Party chose to continue without someone
+## who left, ticket 22). Difficulty keeps scaling to the Party at the start.
+func remove_player(player_id: int) -> void:
+	var p := _find_player(player_id)
+	if p != null:
+		_players.erase(p)
 
 
 ## Applies a player's input message on the next step. Unknown players and
@@ -753,7 +763,7 @@ func _start_next_wave() -> void:
 	_phase = "fight"
 	_breather_left = 0.0
 	var wave: Dictionary = _waves()[_wave - 1]
-	var extra := _players.size() - 1
+	var extra := _party_size - 1
 	var grunts: int = wave.get("grunts", 0) + _level.get("grunts_per_extra_player", 0) * extra
 	var armored: int = wave.get("armored", 0)
 	if armored > 0:

@@ -40,6 +40,12 @@ signal started(me: int, party: Array, level: String)
 signal snapshot_received(snapshot: Dictionary)
 signal ended(result: Dictionary)
 signal lobby_changed(players: Array)
+## Mid-Level (ticket 22). Host: a player dropped out / came back as themselves.
+signal player_lost(player_id: int)
+signal player_rejoined(player_id: int)
+## Client: the Host's word on the Party after someone left
+## ({state: "deciding" | "waiting" | "resumed" | "continued", lost: [{id, name}]}).
+signal party_state_changed(state: Dictionary)
 
 const PORT := 24680
 const DISCOVERY_PORT := 24681
@@ -75,6 +81,13 @@ var _code := ""  # Host: this game's Join Code ("" for none)
 var _discovery: PacketPeerUDP = null  # Host: answers finders while the Lobby is open
 var _started := false
 var _game_port := PORT
+var _party: Array = []  # Host: the Party sent at Start
+var _level := ""
+var _player_of := {}  # Host: peer id -> player id, for players who rejoined on a new connection
+var _lost := {}  # Host: player id -> true while that player is gone mid-Level
+var _rejoin_as := 0  # client: rejoining as this player
+var _last_host := {}  # client: {address, port} of the Host it last joined
+var _joined_mid_level := false  # client: the latest start was getting back into a Level under way
 
 
 func is_host() -> bool:
@@ -179,6 +192,37 @@ func host(port := PORT, code := "", discovery_port := DISCOVERY_PORT) -> Error:
 	return OK
 
 
+## Client: reconnects to a Host mid-Level as player_id (after this phone lost
+## its connection). The Host lets it back in only while the Party waits for that
+## player; then started fires again with that player's id.
+func rejoin(address: String, port: int, player_id: int) -> Error:
+	var err := join(address, port)
+	_rejoin_as = player_id
+	return err
+
+
+## Client: true when the latest start put this phone back into a Level already
+## under way (ticket 22), so it skips the countdown.
+func joined_mid_level() -> bool:
+	return _joined_mid_level
+
+
+## Client: {address, port} of the Host this phone last joined ({} if none).
+func last_host() -> Dictionary:
+	return _last_host.duplicate()
+
+
+## Host: lets lost players reconnect (the Party is waiting for them) or not.
+func allow_rejoin(allowed: bool) -> void:
+	if _peer != null and _is_host:
+		_peer.refuse_new_connections = not allowed
+
+
+## Host: tells every client what the Party is doing about who left.
+func send_party_state(state: Dictionary) -> void:
+	_send(0, {"t": "party", "state": state}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+
 ## Client: looks for a Host with this Join Code on the local network. Returns
 ## {address, port, name, players}, or {} if none answered within the time.
 func find_host(code: String, discovery_port := DISCOVERY_PORT, timeout := 3.0) -> Dictionary:
@@ -217,6 +261,7 @@ func join(address: String, port := PORT) -> Error:
 	var err := peer.create_client(address, port)
 	if err != OK:
 		return err
+	_last_host = {"address": address, "port": port}
 	_use(peer)
 	_is_host = false
 	_connect_deadline = Time.get_ticks_msec() + int(CONNECT_TIMEOUT * 1000)
@@ -237,6 +282,10 @@ func close() -> void:
 	_ready.clear()
 	_code = ""
 	_started = false
+	_party = []
+	_player_of.clear()
+	_lost.clear()
+	_rejoin_as = 0
 	if _discovery != null:
 		_discovery.close()
 		_discovery = null
@@ -247,6 +296,8 @@ func close() -> void:
 func start_level(party: Array, level: String) -> void:
 	_peer.refuse_new_connections = true
 	_started = true
+	_party = party.duplicate(true)
+	_level = level
 	_send(0, {"t": "start", "party": party, "level": level}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 
 
@@ -318,7 +369,16 @@ func _handle(from: int, msg: Dictionary) -> void:
 			var input := {"move": msg.get("move"), "aim": msg.get("aim"), "attack": msg.get("attack"),
 				"ability": presses > _presses_seen.get(from, 0), "ability_aim": msg.get("press_aim")}
 			_presses_seen[from] = maxi(presses, _presses_seen.get(from, 0))
-			input_received.emit(from, input)
+			input_received.emit(_player_of.get(from, from), input)
+		[true, "rejoin"]:
+			var player: Variant = msg.get("player")
+			if from in _peers and player is int and _lost.has(player):
+				_take_back(from, player)
+			elif from in _peers:
+				_peer.get_peer(from).peer_disconnect()  # nobody to come back as
+		[false, "party"]:
+			if msg.get("state") is Dictionary:
+				party_state_changed.emit(msg["state"])
 		[true, "role"]:
 			var role: Variant = msg.get("role")
 			if from in _peers and role is String and Tuning.ROLES.has(role) and _roles.get(from) != role:
@@ -327,6 +387,23 @@ func _handle(from: int, msg: Dictionary) -> void:
 				_lobby_update()
 		[true, "me"]:
 			if not from in _peers:
+				return
+			if _started:
+				if _player_of.has(from) or _party.any(func(p: Dictionary) -> bool: return p.get("id") == from):
+					return  # a player in the Level: nothing to change mid-Level
+				# A newcomer mid-Level is a lost player back through Join a game
+				# (their app was closed): the one with their name, or the only one.
+				if not _lost.is_empty():
+					var back := -1
+					for p: Dictionary in _party:
+						if _lost.has(p.get("id")) and p.get("name") == msg.get("name"):
+							back = p["id"]
+					if back == -1 and _lost.size() == 1:
+						back = _lost.keys()[0]
+					if back != -1:
+						_take_back(from, back)
+						return
+				_peer.get_peer(from).peer_disconnect()
 				return
 			var role: Variant = msg.get("role")
 			if role is String and Tuning.ROLES.has(role) and _roles.get(from) != role:
@@ -344,11 +421,15 @@ func _handle(from: int, msg: Dictionary) -> void:
 			if not _was_connected:
 				_was_connected = true
 				_set_timeout(_peer.get_peer(HOST_ID))
-				_tell_host()
+				if _rejoin_as != 0:
+					_send(HOST_ID, {"t": "rejoin", "player": _rejoin_as}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+				else:
+					_tell_host()
 				connected.emit()
 		[false, "start"]:
 			if msg.get("party") is Array and msg.get("level") is String:
-				started.emit(my_id(), msg["party"], msg["level"])
+				_joined_mid_level = msg.get("rejoin", false) == true
+				started.emit(msg["me"] if msg.get("me") is int else my_id(), msg["party"], msg["level"])
 		[false, "snap"]:
 			if msg.get("s") is Dictionary:
 				snapshot_received.emit(msg["s"])
@@ -373,8 +454,22 @@ func _on_peer_disconnected(id: int) -> void:
 		_roles.erase(id)
 		_names.erase(id)
 		_ready.erase(id)
+		var player: int = _player_of.get(id, id)
+		_player_of.erase(id)
 		peer_left.emit(id)
-		_lobby_update()
+		if _started and _party.any(func(p: Dictionary) -> bool: return p.get("id") == player):
+			_lost[player] = true
+			player_lost.emit(player)
+		else:
+			_lobby_update()
+
+
+## Host: a lost player is back on a new connection; it plays as them again.
+func _take_back(peer_id: int, player: int) -> void:
+	_lost.erase(player)
+	_player_of[peer_id] = player
+	_send(peer_id, {"t": "start", "party": _party, "level": _level, "me": player, "rejoin": true}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	player_rejoined.emit(player)
 
 
 ## Host: answers "who has this code?" queries while the Lobby is open.
@@ -383,7 +478,8 @@ func _answer_finders() -> void:
 		return
 	while _discovery.get_available_packet_count() > 0:
 		var msg := decode(_discovery.get_packet())
-		if msg.get("t") != "find" or msg.get("code") != _code or _started:
+		# Answered while the Lobby is open, and mid-Level while the Party waits for someone.
+		if msg.get("t") != "find" or msg.get("code") != _code or (_started and _peer.refuse_new_connections):
 			continue
 		_discovery.set_dest_address(_discovery.get_packet_ip(), _discovery.get_packet_port())
 		_discovery.put_packet(encode({"t": "here", "code": _code, "port": _game_port, "name": _my_name,

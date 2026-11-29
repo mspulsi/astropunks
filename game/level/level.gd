@@ -42,6 +42,12 @@ var _visited := {}  # Area names this player has entered
 var _panel: PanelContainer
 var _panel_title: Label
 var _panel_body: Label
+var _panel_buttons: HBoxContainer  # choices on the panel (e.g. wait or continue)
+var _notice := false  # the panel shows a notice that snapshots must not hide
+# A player leaving mid-Level (ticket 22):
+var _paused := false
+var _rejoined := false  # client: reconnected; the new screen keeps the connection  # Host: the Simulation waits while the Party decides or waits
+var _lost: Array[int] = []  # Host: players who dropped out and have not been dealt with
 var _net_info: Label
 ## Network quality for the playtest (ticket 10): ping samples, snapshots that
 ## never arrived (client), and ticks where playback had nothing to show.
@@ -81,11 +87,13 @@ func build() -> void:
 	match _mode:
 		"host":
 			Net.input_received.connect(_on_net_input)
-			Net.peer_left.connect(_on_peer_left)
+			Net.player_lost.connect(_on_player_lost)
+			Net.player_rejoined.connect(_on_player_rejoined)
 		"client":
 			Net.snapshot_received.connect(_on_net_snapshot)
 			Net.ended.connect(_finish)
 			Net.host_lost.connect(_on_host_lost)
+			Net.party_state_changed.connect(_on_party_state)
 	if _mode != "client":
 		_sim = Simulation.new(_party, _def)
 		_view.push_snapshot(_sim.snapshot())
@@ -190,10 +198,17 @@ func _build_hud() -> void:
 		_over_world(l)
 	_panel_body.custom_minimum_size.x = 400
 	v.add_child(_panel_body)
+	_panel_buttons = HBoxContainer.new()
+	_panel_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	_panel_buttons.add_theme_constant_override("separation", 12)
+	v.add_child(_panel_buttons)
 	_on_snapshot(_sim.snapshot() if _sim != null else Simulation.new(_party, _def).snapshot())
 
 
 func _countdown() -> void:
+	if args.get("rejoined", false):
+		_running = true  # back in a Level already under way: no 3-2-1
+		return
 	var go := "Explore!" if not Simulation.map_of(_def).get("groups", []).is_empty() else "Fight!"
 	for t in ["3", "2", "1", go]:
 		_big.text = t
@@ -213,13 +228,17 @@ static func _over_world(l: Label) -> void:
 
 
 func _process(delta: float) -> void:
-	_controls.blocked_rects.assign([_leave.get_global_rect().grow(8)])
+	var blocked: Array[Rect2] = [_leave.get_global_rect().grow(8)]
+	if _panel.visible and _panel_buttons.get_child_count() > 0:
+		blocked.append(_panel.get_global_rect().grow(8))
+	_controls.blocked_rects.assign(blocked)
 	_view.aim = _controls.aim_vector()
 	_view.ability_aim = _controls.ability_aim_preview()
 	if _mode == "client":
 		_client_process(delta)
 		return
-	if not _running:
+	if not _running or _paused:
+		_acc = 0.0
 		return
 	_acc += delta
 	var steps := 0
@@ -276,10 +295,109 @@ func _on_net_input(id: int, input: Dictionary) -> void:
 		_sim.set_input(id, input)
 
 
-## A client left: its character stands still from now on; the Level goes on.
-func _on_peer_left(id: int) -> void:
+# --- a player leaving mid-Level (ticket 22) -------------------------------------
+
+func _name_of(id: int) -> String:
+	for p: Dictionary in _party:
+		if p["id"] == id:
+			return str(p.get("name", "A player"))
+	return "A player"
+
+
+func _names_of(ids: Array[int]) -> String:
+	return " and ".join(ids.map(func(id: int) -> String: return _name_of(id)))
+
+
+func _lost_list() -> Array:
+	return _lost.map(func(id: int) -> Dictionary: return {"id": id, "name": _name_of(id)})
+
+
+## Host: someone dropped out. Everything pauses; the Host (talking it over with
+## the Party in person) chooses to wait for them or continue without them.
+func _on_player_lost(id: int) -> void:
+	if _ended or id in _lost:
+		return
+	_lost.append(id)
 	_sim.set_input(id, {"move": Vector2.ZERO, "attack": false})
-	_toast("A player left the Level.")
+	_paused = true
+	Net.send_party_state({"state": "deciding", "lost": _lost_list()})
+	_ask("%s left the game" % _names_of(_lost), "Wait for them to come back, or continue without them?",
+		[["Wait", _wait_for_lost], ["Continue without them", _continue_without_lost]])
+
+
+func _wait_for_lost() -> void:
+	Net.allow_rejoin(true)
+	Net.send_party_state({"state": "waiting", "lost": _lost_list()})
+	_ask("Waiting for %s" % _names_of(_lost), "Their phone reconnects on its own once it can.",
+		[["Continue without them", _continue_without_lost]])
+
+
+func _continue_without_lost() -> void:
+	var names := _names_of(_lost)
+	for id in _lost:
+		_sim.remove_player(id)
+	_lost.clear()
+	Net.allow_rejoin(false)
+	Net.send_party_state({"state": "continued", "lost": []})
+	_resume("Continuing without %s." % names)
+
+
+func _on_player_rejoined(id: int) -> void:
+	_lost.erase(id)
+	if _lost.is_empty():
+		Net.allow_rejoin(false)
+		Net.send_party_state({"state": "resumed", "lost": []})
+		_resume("%s is back." % _name_of(id))
+	else:
+		Net.send_party_state({"state": "waiting", "lost": _lost_list()})
+		_ask("Waiting for %s" % _names_of(_lost), "%s is back." % _name_of(id), [["Continue without them", _continue_without_lost]])
+
+
+func _resume(note: String) -> void:
+	_paused = false
+	_clear_notice()
+	_toast(note)
+
+
+## Client: the Host's word on someone who left.
+func _on_party_state(state: Dictionary) -> void:
+	var lost: Array = state.get("lost", [])
+	var names := " and ".join(lost.map(func(p: Variant) -> String: return str((p as Dictionary).get("name", "A player")) if p is Dictionary else "A player"))
+	match state.get("state"):
+		"deciding":
+			_ask("%s left the game" % names, "The Host is deciding: wait for them, or continue without them.")
+		"waiting":
+			_ask("Waiting for %s" % names, "The game resumes when they're back.")
+		"continued":
+			_clear_notice()
+			_toast("Continuing without them.")
+		"resumed":
+			_clear_notice()
+			_toast("Everyone is back.")
+
+
+## Shows a notice on the panel, optionally with choices ([[text, Callable], ...]).
+func _ask(title: String, body: String, choices := []) -> void:
+	_notice = true
+	_panel_title.text = title
+	_panel_body.text = body
+	for c in _panel_buttons.get_children():
+		c.queue_free()
+	for choice: Array in choices:
+		var b := button(choice[0], "Primary" if choice == choices[0] else "")
+		b.custom_minimum_size = Vector2(150, 48)
+		b.pressed.connect(choice[1])
+		_panel_buttons.add_child(b)
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP if not choices.is_empty() else Control.MOUSE_FILTER_IGNORE
+	_panel.visible = true
+
+
+func _clear_notice() -> void:
+	_notice = false
+	for c in _panel_buttons.get_children():
+		c.queue_free()
+	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.visible = false
 
 
 func _on_net_snapshot(snap: Dictionary) -> void:
@@ -309,7 +427,55 @@ func _lost_percent() -> float:
 	return 100.0 * _missed / maxi(_received + _missed, 1)
 
 
+## Client: the connection to the Host dropped. Maybe this phone lost Wi-Fi
+## (the Party may be waiting for it), maybe the Host left. Try to get back in
+## as this player; if the Host can't be reached, offer to try again or leave.
 func _on_host_lost() -> void:
+	if _ended:
+		return
+	_try_rejoin()
+
+
+func _try_rejoin() -> void:
+	var host := Net.last_host()
+	if host.is_empty():
+		_give_up()
+		return
+	_ask("Connection lost", "Reconnecting to the Host…")
+	if not Net.started.is_connected(_on_rejoined):
+		Net.started.connect(_on_rejoined)
+	if not Net.connection_failed.is_connected(_on_rejoin_failed):
+		Net.connection_failed.connect(_on_rejoin_failed)
+	if Net.rejoin(host["address"], host["port"], _me) != OK:
+		_on_rejoin_failed()
+
+
+func _on_rejoined(me: int, party: Array, level: String) -> void:
+	_drop_rejoin_links()
+	_ended = true  # this screen is replaced by a fresh one playing the same Level
+	_rejoined = true
+	navigate.emit("level", {"net": "client", "me": me, "party": party, "level": level,
+		"via": args.get("via", ""), "rejoined": true, "_replace_top": true})
+
+
+func _on_rejoin_failed() -> void:
+	_drop_rejoin_links()
+	if _ended:
+		return
+	_ask("Couldn't reach the Host", "This phone may have lost Wi-Fi, or the Host left (then the Level is over).",
+		[["Try again", _try_rejoin], ["Leave", _give_up]])
+
+
+func _drop_rejoin_links() -> void:
+	for link in [[Net.started, _on_rejoined], [Net.connection_failed, _on_rejoin_failed]]:
+		if (link[0] as Signal).is_connected(link[1]):
+			(link[0] as Signal).disconnect(link[1])
+
+
+## The Host is gone for good: the Level fails (ADR 0001).
+func _give_up() -> void:
+	_drop_rejoin_links()
+	_clear_notice()
 	if _ended:
 		return
 	var level: Dictionary = _latest.get("level", {})
@@ -408,13 +574,16 @@ func _on_snapshot(snap: Dictionary) -> void:
 		"explore":
 			var cleared := "%d / %d Areas cleared" % [level["areas_cleared"].size(), level["areas_total"]]
 			_status.text = where + cleared
-			_panel.visible = false
+			if not _notice:
+				_panel.visible = false
 		"fight":
 			_status.text = where + ("Wave %d / %d" % [level["wave"], level["waves"]] if level["wave"] > 0 else "")
-			_panel.visible = false
+			if not _notice:
+				_panel.visible = false
 		"breather":
 			_status.text = where + "Breather · Wave %d in %d" % [level["wave"] + 1, ceili(level["breather_left"])]
-			_panel.visible = false  # private messages come back at Beacons (ticket 15)
+			if not _notice:
+				_panel.visible = false  # private messages come back at Beacons (ticket 15)
 
 	if me["downed"] and level["outcome"] == "":
 		if me.get("out", false):
@@ -484,14 +653,20 @@ func _on_leave() -> void:
 func _close_net() -> void:
 	if _mode == "solo":
 		return
-	var links := [[Net.input_received, _on_net_input], [Net.peer_left, _on_peer_left],
+	_drop_rejoin_links()
+	var links := [[Net.input_received, _on_net_input], [Net.player_lost, _on_player_lost],
+		[Net.player_rejoined, _on_player_rejoined], [Net.party_state_changed, _on_party_state],
 		[Net.snapshot_received, _on_net_snapshot], [Net.ended, _finish], [Net.host_lost, _on_host_lost]]
 	for link in links:
 		if (link[0] as Signal).is_connected(link[1]):
 			(link[0] as Signal).disconnect(link[1])
-	Net.close()
+	if not _rejoined:
+		Net.close()  # a reconnected phone hands its connection to the new screen
 
 
 func _exit_tree() -> void:
 	_close_net()
-	UI.set_landscape(false)
+	if not _rejoined:
+		# A reconnected phone's fresh Level screen has already turned to
+		# landscape; turning back here would leave it sideways (playtest bug).
+		UI.set_landscape(false)
