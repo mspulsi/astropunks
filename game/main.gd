@@ -11,7 +11,6 @@ const SCREENS := {
 	"loadout_edit": preload("res://screens/loadout_edit.gd"),
 	"history": preload("res://screens/history.gd"),
 	"profile": preload("res://screens/profile.gd"),
-	"permission": preload("res://screens/permission.gd"),
 	"lobby_host": preload("res://screens/lobby_host.gd"),
 	"join": preload("res://screens/join.gd"),
 	"lobby_player": preload("res://screens/lobby_player.gd"),
@@ -68,6 +67,8 @@ func _open_lan_test(user_args: PackedStringArray) -> void:
 
 ## Developer aid for screenshots and recordings: opens one screen directly with
 ## a sample signed-in Profile, e.g.  -- --screen=level --demo [--role=support_tank] [--level=outpost]
+## Lobby: -- --screen=lobby_host --code=TEST hosts with that Join Code, and
+## -- --screen=join --code=TEST joins it on its own (two instances, ticket 19).
 ## With --demo the Level is played by a bot. With --capture=<png> --after=<s>
 ## it saves a screenshot after that many seconds and quits.
 func _open_for_capture(screen: String, demo: bool) -> void:
@@ -78,11 +79,11 @@ func _open_for_capture(screen: String, demo: bool) -> void:
 			args["role"] = arg.trim_prefix("--role=")
 		elif arg.begins_with("--level="):
 			args["level"] = arg.trim_prefix("--level=")
+		elif arg.begins_with("--code="):
+			args["code"] = arg.trim_prefix("--code=").to_upper()
 	match screen:
 		"loadout_edit":
 			args["id"] = Store.loadouts[0]["id"]
-		"permission":
-			args["next"] = "lobby_host"
 		"level_end":
 			args.merge({"outcome": "won", "time": 312.0, "waves": 3, "waves_cleared": 3, "kills": 16, "party_size": 1})
 	_go("home", {"_root": true})
@@ -142,7 +143,7 @@ func _smoke() -> void:
 	var plan := [
 		["splash", {}], ["sign_in", {}], ["home", {}], ["loadouts", {}],
 		["loadout_edit", {"id": first_id}], ["history", {}], ["profile", {}],
-		["permission", {"next": "lobby_host"}], ["lobby_host", {}], ["join", {}],
+		["lobby_host", {}], ["join", {}],
 		["lobby_player", {}], ["lan_test", {}], ["practice", {}], ["level", {"role": "support_tank"}], ["level", {"role": "damager", "level": "outpost"}],
 		["level_end", {"outcome": "won", "time": 312.0, "waves": 3, "waves_cleared": 3, "kills": 16}],
 		["home", {}],

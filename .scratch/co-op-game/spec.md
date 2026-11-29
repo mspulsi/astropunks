@@ -53,7 +53,7 @@ An iPhone-first, in-person-only co-op action game for a Party of 2-10 players wh
 32. As a player, I want duplicate Roles allowed, so that friends can all choose the Role they like.
 33. As a player, I want to leave the Lobby before the Level starts, so that I can back out freely.
 34. As a player, I want the Bluetooth and Local Network permissions requested only when I tap Host or Join, so that I am not asked for things before I need them.
-35. As a player, I want a Godot screen explaining why a permission is needed before the iOS popup, so that I understand and grant it.
+35. ~~As a player, I want a Godot screen explaining why a permission is needed before the iOS popup.~~ Dropped (2026-11-29): the iOS popup on the first Host or Join is enough.
 36. As a player who denied a permission, I want a clear link to Settings, so that I can fix it.
 
 ### Gameplay: Controls and Roles
@@ -112,7 +112,7 @@ An iPhone-first, in-person-only co-op action game for a Party of 2-10 players wh
 - **Game runtime:** one phone is the authoritative Host and runs the game simulation; other phones send input and render state snapshots over ENet on the local network. Apple Multipeer is rejected because of its 8-peer cap versus 10 players.
 - **Game simulation module:** a headless-capable module owns Level state, the map (Areas, Barriers, Beacons), collision, line of sight, enemy waking and path-finding, Roles and their distinct basic attacks, enemies and their projectiles, armor, Downed and revive rules, Checkpoints, and Party-size scaling. Its interface takes player input messages and produces state snapshots. It has no dependency on rendering or the network.
 - **Lobby and proximity module:** the Host creates a Lobby with a Join Code. Nearby phones appear via BLE discovery and can also join by typing the Join Code. The Host verifies a BLE token either way. Proximity is a convenience guard, not security (ADR 0002). UWB is deferred.
-- **Permissions:** Bluetooth and Local Network permissions are requested in context when the player first taps Host or Join, behind a Godot pre-prompt screen, with a Settings link on denial.
+- **Permissions:** Bluetooth and Local Network permissions are requested in context when the player first taps Host or Join (the iOS popup itself, no pre-prompt screen), with a Settings link on denial.
 - **Levels (ADR 0006):** hand-built maps of Areas joined by branching routes and bounded by three kinds of Barrier: Solid (blocks movement, shots and sight), Gap (blocks movement only) and Cover (hides players from enemies; players see out). Enemy groups are placed in Areas, scaled by Party size, and wake on sight or when hit. Nothing forces the Party to stay together. Each player sees with true line of sight; hiding enemies is done on the client and is not anti-cheat. The practice Level stays a single arena with waves.
 - **Failure and resilience:** the Level fails on Host loss or when every player is Downed, and restarts from the last Beacon used as a Checkpoint, or from the beginning if there is none. Checkpoint state is mirrored to every client and any phone can become Host for the restart; there is no live host migration (ADR 0001). When a player leaves proximity mid-Level, the remaining players choose pause-and-wait or continue-without-them.
 - **Backend:** hosted Supabase with Postgres, Auth (email and password) and auto-generated REST, called over HTTP from Godot (ADR 0004). Sign in with Apple is deferred.

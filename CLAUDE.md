@@ -35,7 +35,7 @@ The game is an in-person co-op iPhone game in Godot 4.7 (`game/`). Spec and tick
   - `--demo` makes bots play. Roles are `damager`, `support_tank` and `healer_enhancer`.
 - iOS build: `godot --headless --path game --export-debug "iOS" "../build/ios/Co-op Game.ipa"`
 - Install on the phone: `xcrun devicectl device install app --device <id> "build/ios/Co-op Game.ipa"`. Get the id from `xcrun devicectl list devices`. The user's iPhone is `00008120-0012095E3C61A01E`, and it must be plugged in and unlocked.
-- Two players: see `docs/lan-test.md` (UDP port 24680; the Mac can host while the phone joins). Device setup: `docs/ios-device-install.md`.
+- Two players: Home → Host a game shows a Join Code; the other device taps Join a game and types it (ticket 19; UDP 24680 for the game, 24681 for finding by code). On the Mac: `godot --path game -- --screen=lobby_host --code=TEST` hosts and `-- --screen=join --code=TEST` joins. The typed-address LAN test screen is still there in debug builds (`docs/lan-test.md`). Device setup: `docs/ios-device-install.md`.
 
 ### Secrets and local-only files
 
@@ -46,9 +46,9 @@ The game is an in-person co-op iPhone game in Godot 4.7 (`game/`). Spec and tick
 
 ### Where things stand (2026-11-26)
 
-- **Done:** tickets 01–03, 06–08, 10–14, 16, 24 and 29–31. Two players play over ENet, all three Roles have their abilities (the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone), armored enemies need a stun to break their armor, and Downed players can be revived before they bleed out. The Outpost map (`game/data/maps/outpost.gd`) is a progression of shaped Areas running up the screen; its enemies wait in their Areas, wake on sight and find paths round Barriers, and they shoot telegraphed projectiles (grunt spit, armored lob) instead of hurting by touch. The practice arena keeps its waves. The app uses a soft light scheme with a space-violet accent (`game/ui.gd`), and the game world is mid-tone (`game/level/world_view.gd`).
+- **Done:** tickets 01–03, 06–08, 10–14, 16, 19, 24 and 29–31. Two players play over ENet, all three Roles have their abilities (the Damager's blast, the Support/Tank stun and the Healer/Enhancer heal zone), armored enemies need a stun to break their armor, and Downed players can be revived before they bleed out. The Outpost map (`game/data/maps/outpost.gd`) is a progression of shaped Areas running up the screen; its enemies wait in their Areas, wake on sight and find paths round Barriers, and they shoot telegraphed projectiles (grunt spit, armored lob) instead of hurting by touch. The practice arena keeps its waves. The app uses a soft light scheme with a space-violet accent (`game/ui.gd`), and the game world is mid-tone (`game/level/world_view.gd`).
 - **Levels are explored maps, not waves (ADR 0006, decided 2026-11-26):** hand-built maps of Areas with branching routes, three Barrier kinds, enemies that wake on sight, true line of sight, and Beacons for Checkpoints and Role swaps. Tickets 15–18 were reworked and 24–28 added. Combat tickets 29–32 were added on 2026-11-27 (enemy projectiles, a distinct basic attack per Role, an aimable ability stick, new enemy types). The build order is 25 / 26 → 18 → 27; 32 after 29 once its design is settled; 28 (scenery beyond the map's edge) any time. Ticket numbers are creation order, not build order.
-- **Suggested next:** 25 (line of sight for players) or 26 (Beacons and Checkpoints); then 18 (boss) and 27 (full Level).
+- **Suggested next:** 22 (a player leaving mid-Level: wait or continue without them), then 25 (line of sight) or 26 (Beacons and Checkpoints); then 18 (boss) and 27 (full Level).
 - **Waiting on the user:**
   - 09 (the BLE spike) needs a second iPhone.
 - **Course deliverables still open:** 04 (Level history with an offline queue) and 05 (README and grader hand-off).

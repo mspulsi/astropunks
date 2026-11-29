@@ -1,45 +1,76 @@
 extends Screen
-## S12. Placeholder Player Lobby after joining: the Party so far, this
-## player's Role (from their active Loadout, changeable here) and a wait for
-## the Host. Real joining comes with the Lobby work after ticket 09.
+## S12. The Player Lobby after joining (ticket 19): the Party as the Host sees
+## it (names, Roles, ready), this player's Role (from their active Loadout,
+## changeable here) and a Ready button. When the Host starts, the Level opens;
+## if the Host closes the game, the player is sent back to Join with a note.
+##
+## args: host_name.
 
-const PARTY := [["Jordan (host)", 1], ["Alex", 0]]
-
-var _role: OptionButton
+var _list: VBoxContainer
+var _count: Label
+var _ready_button: Button
+var _leaving_for_level := false
 
 
 func build() -> void:
-	var root := page("%s's game" % PARTY[0][0].split(" ")[0])
-	root.add_child(label("Party  %d / 10" % (PARTY.size() + 1), true))
-	for p in PARTY:
-		var row := card_row(root)
-		var n := label(p[0])
+	var root := page("%s's game" % args.get("host_name", "Host"))
+	_count = label("Party", true)
+	root.add_child(_count)
+	_list = scroll_list(root)
+	var connecting := label("Connecting…", true)
+	_list.add_child(connecting)
+	root.add_child(label("Your Role (duplicates are fine)", true, 14))
+	root.add_child(role_picker(func(role: String): Net.set_role(role)))
+	_ready_button = button("I'm ready", "Primary")
+	_ready_button.toggle_mode = true
+	_ready_button.toggled.connect(func(on: bool):
+		Net.set_ready(on)
+		_ready_button.text = "Ready! Waiting for the Host…" if on else "I'm ready")
+	root.add_child(_ready_button)
+	var leave := button("Leave")
+	leave.pressed.connect(func(): back.emit())
+	root.add_child(leave)
+	Net.lobby_changed.connect(_show_party)
+	Net.started.connect(_on_started)
+	Net.host_lost.connect(_on_host_lost)
+
+
+func _show_party(players: Array) -> void:
+	if not is_inside_tree():
+		return
+	for c in _list.get_children():
+		c.queue_free()
+	_count.text = "Party  %d / 10" % players.size()
+	var me := Net.my_id()
+	for p: Dictionary in players:
+		var row := card_row(_list)
+		var who: String = str(p.get("name", "Player")) + ("  (host)" if p.get("host", false) else "") + ("  (you)" if p.get("id") == me else "")
+		var n := label(who, false, 16, false)
 		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(n)
-		var r := label(Store.ROLES[p[1]], false, 14, false)
-		r.add_theme_color_override("font_color", UI.ROLE_COLORS[p[1]])
+		var i := maxi(Store.ROLE_KEYS.find(str(p.get("role", ""))), 0)
+		var r := label(Store.ROLES[i], false, 14, false)
+		r.add_theme_color_override("font_color", UI.ROLE_COLORS[i])
 		row.add_child(r)
-	var me := card_row(root)
-	var n := label("%s (you)" % Store.profile.get("display_name", "You"))
-	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	me.add_child(n)
-	_role = OptionButton.new()
-	for r in Store.ROLES:
-		_role.add_item(r)
-	_role.select(_active_role())
-	me.add_child(_role)
-	root.add_child(label("Your Role comes from your active Loadout. Duplicates are fine.", true, 14))
-	root.add_child(spacer())
-	var wait := label("Waiting for the Host to start…", false, 18)
-	wait.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(wait)
-	var leave := button("Leave Lobby")
-	leave.pressed.connect(func(): navigate.emit("home", {"_root": true}))
-	root.add_child(leave)
+		if not p.get("host", false):
+			var ready := label("  Ready" if p.get("ready", false) else "  Not ready", true, 14, false)
+			if p.get("ready", false):
+				ready.add_theme_color_override("font_color", UI.ACCENT)
+			row.add_child(ready)
 
 
-func _active_role() -> int:
-	for l in Store.loadouts:
-		if l["active"]:
-			return l["role"]
-	return 0
+func _on_started(me: int, party: Array, level: String) -> void:
+	_leaving_for_level = true
+	navigate.emit("level", {"net": "client", "me": me, "party": party, "level": level, "via": "lobby", "_replace_top": true})
+
+
+func _on_host_lost() -> void:
+	navigate.emit("join", {"note": "The Host closed the game.", "_replace_top": true})
+
+
+func _exit_tree() -> void:
+	for link in [[Net.lobby_changed, _show_party], [Net.started, _on_started], [Net.host_lost, _on_host_lost]]:
+		if (link[0] as Signal).is_connected(link[1]):
+			(link[0] as Signal).disconnect(link[1])
+	if not _leaving_for_level:
+		Net.close()

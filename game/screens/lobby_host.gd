@@ -1,29 +1,46 @@
 extends Screen
-## S10. Placeholder Host Lobby with a fake Party. Start launches the
-## single-device Level for now; real discovery and ENet come in ticket 08 and
-## the Lobby work after it. On iPad the Join Code and the Party sit side by side.
+## S10. The Host's Lobby (ticket 19). Hosting opens a game on the local network
+## with a random Join Code, shown large; friends on the same Wi-Fi type it on
+## their Join screen. The Party list shows each player's name, Role and ready
+## state as it changes. Start unlocks once every joined player is ready, and the
+## Party size locks then. Leaving this screen closes the game for everyone.
+## On iPad the Join Code and the Party sit side by side.
+##
+## args: code (optional, a Join Code to reuse).
 
-const PARTY := [["Sam (you)", 1], ["Alex", 0], ["Jordan", 2]]
+const Tuning := preload("res://sim/tuning.gd")
+
+var _code := ""
+var _list: VBoxContainer
+var _count: Label
+var _status: Label
+var _start: Button
+var _level := "outpost"
+var _leaving_for_level := false
 
 
 func build() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	_code = args.get("code", NetSession.new_join_code(rng))
 	var root := page("Your game", true, 900.0)
 	var columns: BoxContainer = HBoxContainer.new() if is_wide() else VBoxContainer.new()
-	columns.add_theme_constant_override("separation", 24)
+	columns.add_theme_constant_override("separation", 20)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(columns)
 
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.add_theme_constant_override("separation", 12)
+	left.add_theme_constant_override("separation", 6)
 	columns.add_child(left)
 	var code_label := label("Join code", true)
 	code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	left.add_child(code_label)
-	var code := label("K7QM", false, 64 if is_wide() else 44)
+	var code := label(_code, false, 64 if is_wide() else 48)
 	code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	code.add_theme_color_override("font_color", UI.ACCENT)
 	left.add_child(code)
-	var hint := label("Friends nearby see this game automatically, or can type the code.", true, 14)
+	var hint := label("Friends on the same Wi-Fi tap Join a game and type this code.", true, 14)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	left.add_child(hint)
 
@@ -32,17 +49,77 @@ func build() -> void:
 	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 8)
 	columns.add_child(right)
-	right.add_child(label("Party  %d / 10" % PARTY.size(), true))
-	for p in PARTY:
-		var row := card_row(right)
-		var n := label(p[0])
+	right.add_child(label("Your Role", true, 14))
+	right.add_child(role_picker(func(role: String): Net.set_role(role)))
+	right.add_child(label("Level", true, 14))
+	right.add_child(level_picker(func(level: String): _level = level, _level))
+	_count = label("", true)
+	right.add_child(_count)
+	_list = scroll_list(right)
+	_status = label("", true, 14)
+	right.add_child(_status)
+	_start = button("Start Level", "Primary")
+	_start.pressed.connect(_start_level)
+	right.add_child(_start)
+
+	Net.set_player_name(Store.profile.get("display_name", "Host"))
+	Net.lobby_changed.connect(_show_party)
+	var err := Net.host(NetSession.PORT, _code)
+	if err != OK:
+		_status.text = "Couldn't open a game on this network (error %d). Check Wi-Fi and try again." % err
+		_start.disabled = true
+		return
+	_show_party(Net.lobby())
+
+
+func _show_party(players: Array) -> void:
+	if not is_inside_tree():
+		return
+	for c in _list.get_children():
+		c.queue_free()
+	_count.text = "Party  %d / %d" % [players.size(), Tuning.MAX_PARTY]
+	for p: Dictionary in players:
+		var row := card_row(_list)
+		var who: String = p["name"] + ("  (you)" if p["host"] else "")
+		var n := label(who, false, 16, false)
 		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(n)
-		var r := label(Store.ROLES[p[1]], false, 14, false)
-		r.add_theme_color_override("font_color", UI.ROLE_COLORS[p[1]])
+		var i := maxi(Store.ROLE_KEYS.find(p["role"]), 0)
+		var r := label(Store.ROLES[i], false, 14, false)
+		r.add_theme_color_override("font_color", UI.ROLE_COLORS[i])
 		row.add_child(r)
-	right.add_child(spacer())
-	right.add_child(label("Party size locks when you start. Until networking lands, Start plays a solo Level.", true, 14))
-	var start := button("Start Level", "Primary")
-	start.pressed.connect(func(): navigate.emit("level", {"role": "damager"}))
-	right.add_child(start)
+		if not p["host"]:
+			var ready := label("  Ready" if p["ready"] else "  Not ready", true, 14, false)
+			if p["ready"]:
+				ready.add_theme_color_override("font_color", UI.ACCENT)
+			row.add_child(ready)
+	var waiting := players.size() > 1 and not Net.all_ready()
+	_start.disabled = waiting
+	if players.size() == 1:
+		_status.text = "Waiting for friends to join. You can also start alone."
+	elif waiting:
+		_status.text = "Start unlocks when everyone is ready. The Party size locks when you start."
+	else:
+		_status.text = "Everyone is ready."
+
+
+func _start_level() -> void:
+	var players := Net.lobby()
+	var origin: Vector2 = Simulation.map_of(Tuning.LEVELS[_level]).get("start", Vector2.ZERO)
+	var party := []
+	for i in players.size():
+		var p: Dictionary = players[i]
+		# Spread out on a small circle around the start spot so nobody overlaps.
+		var at := origin + (Vector2.ZERO if players.size() == 1 else Vector2.from_angle(TAU * i / players.size()) * 70.0)
+		party.append({"id": p["id"], "role": p["role"], "name": p["name"], "position": at})
+	Net.start_level(party, _level)
+	_leaving_for_level = true
+	navigate.emit("level", {"net": "host", "me": NetSession.HOST_ID, "party": party, "level": _level,
+		"via": "lobby", "_replace_top": true})
+
+
+func _exit_tree() -> void:
+	if Net.lobby_changed.is_connected(_show_party):
+		Net.lobby_changed.disconnect(_show_party)
+	if not _leaving_for_level:
+		Net.close()  # closing the Lobby sends everyone back

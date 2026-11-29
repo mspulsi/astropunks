@@ -70,6 +70,9 @@ func build() -> void:
 
 	_view = WorldView.new()
 	_view.me = _me
+	for p: Dictionary in _party:
+		if p.get("name") is String:
+			_view.names[p["id"]] = p["name"]
 	_view.set_map(Simulation.map_of(_def))
 	if _view.arena == Vector2.ZERO:
 		_view.arena = _def.get("arena", Vector2.ZERO)
@@ -461,6 +464,7 @@ func _finish(result: Dictionary) -> void:
 	UI.set_landscape(false)
 	var end := result.duplicate()
 	end.merge({"party_size": _party.size(), "role": _role, "level": args.get("level", "practice"),
+		"via": args.get("via", ""), "was_host": _mode == "host",
 		"networked": _mode != "solo", "_replace_top": true}, true)
 	if _mode != "solo":
 		end["net"] = {"ping": _ping_sum / maxi(_ping_count, 1), "lost": _lost_percent(), "stalls": _stalls,

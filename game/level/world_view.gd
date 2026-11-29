@@ -63,6 +63,7 @@ const ARMOR_CRACK := Color("ffb347")
 var me := 1
 var arena := Vector2.ZERO
 var aim := Vector2.ZERO  # local aim stick, for the aim guide
+var names := {}  # player id -> display name, drawn under the other players (ticket 19)
 var ability_aim := Vector2.ZERO  # local ability stick while aiming (ticket 31), for the preview
 
 var _prev := {}
@@ -388,6 +389,11 @@ func _draw() -> void:
 		draw_arc(pos, r_player, 0, TAU, 32, BODY_EDGE, 2.0)
 		if p["id"] == me:
 			my_body = {"pos": pos, "color": color}
+		elif names.has(p["id"]):
+			var font := ThemeDB.fallback_font
+			var at := pos + Vector2(-60, r_player + 16)
+			draw_string_outline(font, at, names[p["id"]], HORIZONTAL_ALIGNMENT_CENTER, 120, 13, 4, Color(0.08, 0.09, 0.12, 0.85))
+			draw_string(font, at, names[p["id"]], HORIZONTAL_ALIGNMENT_CENTER, 120, 13, Color.WHITE)
 			draw_arc(pos, r_player + 3, 0, TAU, 32, Color.WHITE, 2.0)
 
 	for q in _lerped("projectiles"):

@@ -14,6 +14,15 @@ extends Node
 ##            -> ended(result), or host_lost if the Host disappears (ADR 0001).
 ##
 ## The Host is player id 1; a client's player id is its ENet peer id.
+## Lobby (ticket 19): a Host started with a Join Code answers finders on the
+## discovery port, and keeps the Party list (lobby(): name, Role, ready) that it
+## sends to every client on each change (lobby_changed). Clients report their
+## name, Role and ready state with set_player_name / set_role / set_ready.
+## Finding: find_host(code) asks every address on this device's local subnet
+## (and this machine) directly. iOS does not let apps broadcast without a
+## special entitlement, so it is a sweep of unicast queries, not a broadcast;
+## it covers home Wi-Fi and phone hotspots (a /24 or smaller).
+##
 ## Messages are plain Variants (var_to_bytes without objects, compressed),
 ## so nothing a peer sends can create objects here. Inputs and snapshots are sent
 ## unreliable-ordered (a late one is useless); game flow is sent reliably.
@@ -30,8 +39,12 @@ signal host_lost
 signal started(me: int, party: Array, level: String)
 signal snapshot_received(snapshot: Dictionary)
 signal ended(result: Dictionary)
+signal lobby_changed(players: Array)
 
 const PORT := 24680
+const DISCOVERY_PORT := 24681
+## Join Codes use these characters only: no 0/O or 1/I to mix up.
+const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const HOST_ID := 1
 const Tuning := preload("res://sim/tuning.gd")
 ## Every packet starts with this, then a DEFLATE-compressed var_to_bytes Dictionary.
@@ -53,7 +66,15 @@ var _presses_sent := 0
 var _press_aim := Vector2.ZERO  # client: the aim of the latest ability press
 var _presses_seen := {}  # peer id -> ability presses already applied
 var _roles := {}  # Host: peer id -> Role key
-var _my_role := "damager"  # client: the Role this player has picked
+var _my_role := "damager"  # the Role this player has picked
+var _names := {}  # Host: peer id -> display name
+var _ready := {}  # Host: peer id -> ready
+var _my_name := "Player"
+var _my_ready := false
+var _code := ""  # Host: this game's Join Code ("" for none)
+var _discovery: PacketPeerUDP = null  # Host: answers finders while the Lobby is open
+var _started := false
+var _game_port := PORT
 
 
 func is_host() -> bool:
@@ -74,14 +95,63 @@ func role_of(id: int) -> String:
 	return _roles.get(id, "damager")
 
 
-## Client: picks this player's Role; the Host hears it now if connected, or
-## as soon as it accepts this player.
+## Picks this player's Role. A client's Host hears it now if connected, or as
+## soon as it accepts this player; a Host's own Role goes in its Party list.
 func set_role(role: String) -> void:
 	if not Tuning.ROLES.has(role):
 		return
 	_my_role = role
-	if not _is_host and _was_connected:
-		_send(HOST_ID, {"t": "role", "role": role}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	_tell_host()
+
+
+## This player's display name, shown in the Lobby and over their character.
+func set_player_name(display_name: String) -> void:
+	_my_name = display_name.strip_edges().left(24) if display_name.strip_edges() != "" else "Player"
+	_tell_host()
+
+
+## Client: ready (or not) for the Host to start.
+func set_ready(ready: bool) -> void:
+	_my_ready = ready
+	_tell_host()
+
+
+func _tell_host() -> void:
+	if _is_host:
+		_lobby_update()
+	elif _was_connected:
+		_send(HOST_ID, {"t": "me", "role": _my_role, "name": _my_name, "ready": _my_ready}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+
+
+## The Party in the Lobby: the Host first, then clients in join order, each
+## {id, name, role, ready, host}. The Host counts as ready.
+func lobby() -> Array:
+	var out := [{"id": HOST_ID, "name": _my_name, "role": _my_role, "ready": true, "host": true}]
+	for id in _peers:
+		out.append({"id": id, "name": _names.get(id, "Player"), "role": role_of(id), "ready": _ready.get(id, false), "host": false})
+	return out
+
+
+## Host: true when every joined player is ready (or nobody has joined).
+func all_ready() -> bool:
+	return _peers.all(func(id: int) -> bool: return _ready.get(id, false))
+
+
+## Host: sends the Party list to every client and tells this screen.
+func _lobby_update() -> void:
+	if not _is_host or _peer == null:
+		return
+	var players := lobby()
+	_send(0, {"t": "lobby", "players": players, "code": _code}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	lobby_changed.emit(players)
+
+
+## A random Join Code.
+static func new_join_code(rng: RandomNumberGenerator) -> String:
+	var code := ""
+	for i in 4:
+		code += CODE_ALPHABET[rng.randi() % CODE_ALPHABET.length()]
+	return code
 
 
 ## Client: this player's id (its ENet peer id), or 0 until the Host has
@@ -90,7 +160,9 @@ func my_id() -> int:
 	return _peer.get_unique_id() if _peer != null and (_is_host or _was_connected) else 0
 
 
-func host(port := PORT) -> Error:
+## Hosts a game. With a code, finders asking for it on discovery_port are
+## answered until the Level starts.
+func host(port := PORT, code := "", discovery_port := DISCOVERY_PORT) -> Error:
 	close()
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, 9)  # Host + 9 = a Party of 10
@@ -98,7 +170,45 @@ func host(port := PORT) -> Error:
 		return err
 	_use(peer)
 	_is_host = true
+	_code = code.to_upper()
+	_game_port = port
+	if _code != "":
+		_discovery = PacketPeerUDP.new()
+		if _discovery.bind(discovery_port) != OK:
+			_discovery = null
 	return OK
+
+
+## Client: looks for a Host with this Join Code on the local network. Returns
+## {address, port, name, players}, or {} if none answered within the time.
+func find_host(code: String, discovery_port := DISCOVERY_PORT, timeout := 3.0) -> Dictionary:
+	var udp := PacketPeerUDP.new()
+	if udp.bind(0) != OK:
+		return {}
+	var query := encode({"t": "find", "code": code.strip_edges().to_upper()})
+	var targets: Array[String] = ["127.0.0.1"]
+	for a in local_addresses():
+		var base := a.substr(0, a.rfind(".") + 1)
+		for i in range(1, 255):
+			targets.append(base + str(i))
+	var end := Time.get_ticks_msec() + int(timeout * 1000)
+	var next_ask := 0
+	while Time.get_ticks_msec() < end:
+		if Time.get_ticks_msec() >= next_ask:
+			next_ask = Time.get_ticks_msec() + 700
+			for t in targets:
+				udp.set_dest_address(t, discovery_port)
+				udp.put_packet(query)
+		while udp.get_available_packet_count() > 0:
+			var msg := decode(udp.get_packet())
+			if msg.get("t") == "here" and msg.get("code") == code.strip_edges().to_upper() and msg.get("port") is int:
+				var found := {"address": udp.get_packet_ip(), "port": msg["port"],
+					"name": str(msg.get("name", "")), "players": msg.get("players", 1)}
+				udp.close()
+				return found
+		await get_tree().process_frame
+	udp.close()
+	return {}
 
 
 func join(address: String, port := PORT) -> Error:
@@ -123,12 +233,20 @@ func close() -> void:
 	_presses_sent = 0
 	_presses_seen.clear()
 	_roles.clear()
+	_names.clear()
+	_ready.clear()
+	_code = ""
+	_started = false
+	if _discovery != null:
+		_discovery.close()
+		_discovery = null
 
 
 ## Host: fixes the Party (no one else can join) and tells every client to start.
 ## party: [{id, role, position}], level: a Tuning.LEVELS key.
 func start_level(party: Array, level: String) -> void:
 	_peer.refuse_new_connections = true
+	_started = true
 	_send(0, {"t": "start", "party": party, "level": level}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 
 
@@ -171,6 +289,7 @@ func _send(to: int, msg: Dictionary, mode: MultiplayerPeer.TransferMode) -> void
 func _process(_delta: float) -> void:
 	if _peer == null:
 		return
+	_answer_finders()
 	var peer := _peer
 	peer.poll()
 	if peer != _peer:
@@ -205,11 +324,27 @@ func _handle(from: int, msg: Dictionary) -> void:
 			if from in _peers and role is String and Tuning.ROLES.has(role) and _roles.get(from) != role:
 				_roles[from] = role
 				peer_role_changed.emit(from, role)
+				_lobby_update()
+		[true, "me"]:
+			if not from in _peers:
+				return
+			var role: Variant = msg.get("role")
+			if role is String and Tuning.ROLES.has(role) and _roles.get(from) != role:
+				_roles[from] = role
+				peer_role_changed.emit(from, role)
+			if msg.get("name") is String:
+				_names[from] = (msg["name"] as String).strip_edges().left(24)
+			if msg.get("ready") is bool:
+				_ready[from] = msg["ready"]
+			_lobby_update()
+		[false, "lobby"]:
+			if msg.get("players") is Array:
+				lobby_changed.emit(msg["players"])
 		[false, "welcome"]:
 			if not _was_connected:
 				_was_connected = true
 				_set_timeout(_peer.get_peer(HOST_ID))
-				set_role(_my_role)
+				_tell_host()
 				connected.emit()
 		[false, "start"]:
 			if msg.get("party") is Array and msg.get("level") is String:
@@ -228,6 +363,7 @@ func _on_peer_connected(id: int) -> void:
 		_peers.append(id)
 		_send(id, {"t": "welcome"}, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 		peer_joined.emit(id)
+		_lobby_update()
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -235,7 +371,23 @@ func _on_peer_disconnected(id: int) -> void:
 		_peers.erase(id)
 		_presses_seen.erase(id)
 		_roles.erase(id)
+		_names.erase(id)
+		_ready.erase(id)
 		peer_left.emit(id)
+		_lobby_update()
+
+
+## Host: answers "who has this code?" queries while the Lobby is open.
+func _answer_finders() -> void:
+	if _discovery == null:
+		return
+	while _discovery.get_available_packet_count() > 0:
+		var msg := decode(_discovery.get_packet())
+		if msg.get("t") != "find" or msg.get("code") != _code or _started:
+			continue
+		_discovery.set_dest_address(_discovery.get_packet_ip(), _discovery.get_packet_port())
+		_discovery.put_packet(encode({"t": "here", "code": _code, "port": _game_port, "name": _my_name,
+			"players": _peers.size() + 1}))
 
 
 static func encode(msg: Dictionary) -> PackedByteArray:
