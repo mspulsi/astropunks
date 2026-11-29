@@ -8,6 +8,9 @@ build/
 *.ipa
 *.xcarchive
 *.xcframework/
+# ...except the CoopBLE plugin's built libraries, committed so a fresh clone exports
+# without rebuilding (native/coop_ble/build.sh makes them)
+!game/addons/coop_ble/bin/**/*.xcframework/
 *.xcodeproj/
 game/*.pck
 game/Co-op Game/
@@ -15,3 +18,8 @@ game/PrivacyInfo.xcprivacy
 
 # Local Supabase config (real project URL and key)
 game/supabase.cfg
+
+# CoopBLE build leftovers (SCons writes objects next to the sources)
+native/**/*.o
+native/**/*.os
+native/**/.sconsign.dblite

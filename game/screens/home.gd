@@ -22,6 +22,9 @@ func build() -> void:
 		var lan := button("LAN test (debug)")
 		lan.pressed.connect(func(): navigate.emit("lan_test", {}))
 		root.add_child(lan)
+		var ble := button("Bluetooth test (debug)")
+		ble.pressed.connect(func(): navigate.emit("ble_test", {}))
+		root.add_child(ble)
 	root.add_child(spacer())
 	for item in [["Loadouts", "loadouts"], ["Level history", "history"], ["Profile", "profile"]]:
 		var b := button(item[0] + "  ›")

@@ -1,0 +1,13 @@
+; CoopBLE: Bluetooth for the Lobby (tickets 09 and 21). Built by native/coop_ble/build.sh.
+; Only iOS and macOS have it; elsewhere (and in headless tests) the game runs without it.
+[configuration]
+
+entry_symbol = "coop_ble_library_init"
+compatibility_minimum = "4.5"
+
+[libraries]
+
+macos.debug = "res://addons/coop_ble/bin/libcoop_ble.macos.template_debug.framework"
+macos.release = "res://addons/coop_ble/bin/libcoop_ble.macos.template_release.framework"
+ios.debug = "res://addons/coop_ble/bin/libcoop_ble.ios.template_debug.xcframework"
+ios.release = "res://addons/coop_ble/bin/libcoop_ble.ios.template_release.xcframework"

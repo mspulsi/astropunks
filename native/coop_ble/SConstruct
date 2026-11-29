@@ -1,0 +1,24 @@
+#!/usr/bin/env python
+# Builds CoopBLE for macOS (a framework) and iOS (a static library, packed into
+# an xcframework by build.sh). godot-cpp lives in ../../build/godot-cpp (see build.sh).
+env = SConscript("../../build/godot-cpp/SConstruct")
+
+env = env.Clone()  # our flags must not reach godot-cpp's own build
+env = env.Clone()  # our flags must not reach godot-cpp's own build
+env.Append(CPPPATH=["src/"])
+# Objective-C++ with ARC and clang modules (modules make the objects auto-link CoreBluetooth).
+env.Append(CCFLAGS=["-fobjc-arc", "-fmodules", "-fcxx-modules"])
+sources = Glob("src/*.cpp") + Glob("src/*.mm")
+out = "../../game/addons/coop_ble/bin/"
+
+if env["platform"] == "macos":
+    env.Append(LINKFLAGS=["-framework", "CoreBluetooth", "-framework", "Foundation"])
+    name = "libcoop_ble.macos.{}".format(env["target"])
+    library = env.SharedLibrary("{}{}.framework/{}".format(out, name, name), source=sources)
+elif env["platform"] == "ios":
+    library = env.StaticLibrary("../../build/coop_ble/libcoop_ble.ios.{}.a".format(env["target"]), source=sources)
+else:
+    raise Exception("CoopBLE only builds for macos and ios")
+
+env.NoCache(library)
+Default(library)

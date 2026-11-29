@@ -1,0 +1,4 @@
+{
+	"_comment": "Only the Godot classes CoopBLE uses (Object, Engine) plus what godot-cpp's core needs, so godot-cpp compiles, and the iOS library carries, far less.",
+	"enabled_classes": ["Object", "Engine", "OS", "ClassDBSingleton", "FileAccess", "Image", "Mutex", "WorkerThreadPool", "XMLParser", "EditorPlugin"]
+}
