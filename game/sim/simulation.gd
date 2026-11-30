@@ -30,10 +30,11 @@ extends RefCounted
 ##              health, max_health, downed, ability_cooldown,
 ##              buffed (standing in a heal zone), bleed_left (seconds, 0 unless
 ##              Downed), revive_progress (0..1), out (bled out: Downed for good)}]
-##   projectiles: [{id, kind: "glob" | "lob", position, to (lob: landing spot),
-##                  progress (lob: 0..1 of its flight), splash (lob)}]
+##   projectiles: [{id, kind: "glob" | "lob" | "slam", position, to (lob, slam: landing spot),
+##                  progress (lob, slam: 0..1 of its flight or windup), splash (lob, slam)}]
 ##   enemies: [{id, kind, position, health, max_health, stunned, winding (about to fire),
 ##              awake (false while waiting on a map; always true in waves),
+##              boss, phase, telegraph ({} or {type: "line", from, to, width}: a charge coming),
 ##              armor: "none" | "intact" | "broken", armor_back_in (seconds, 0 unless broken)}]
 ##   zones:   [{id, player, position, radius, time_left}]   heal zones on the ground
 ##   beacons: [{name, position, progress (0..1 while being used), active (the Checkpoint)}]
@@ -59,6 +60,8 @@ extends RefCounted
 ##            {type: "alert", enemies: [ids]}      a waiting group woke
 ##            {type: "checkpoint", beacon}         a Beacon was used: Checkpoint saved
 ##            {type: "role_changed", player, role}   a player swapped Role at a Beacon
+##            {type: "boss_phase", enemy, phase}   the boss entered a new phase (ticket 18)
+##            {type: "charge_hit", player}         the boss's charge hit a player
 ##
 ## Level definition (optional, see Tuning.LEVELS): waves, grunts_per_extra_player,
 ## breather, spawn_distance, arena, map. Without one, nothing spawns on its own.
@@ -114,6 +117,7 @@ var _groups := {}  # group name -> Array of EnemyState
 var _group_areas := {}  # Area name -> true, for every Area that has a group
 var _grid: AStarGrid2D = null  # walkable cells for enemy paths (maps only)
 var _grid_origin := Vector2.ZERO
+var _pending_spawns: Array = []  # [kind, position, area]: enemies added after the enemy loop (boss adds)
 var _beacons: Array[Dictionary] = []  # {name, position, progress (seconds)} (ticket 26)
 var _checkpoint := {}  # {beacon, position, cleared_groups}: {} until a Beacon is used
 var _kills_at_save := -1  # enemies alive when the Checkpoint was saved: a Beacon re-saves only after progress
@@ -175,8 +179,19 @@ func _add_enemy(kind: String, position: Vector2) -> EnemyState:
 	assert(Tuning.ENEMIES.has(kind), "Unknown enemy kind: %s" % kind)
 	var e := EnemyState.new(_next_enemy_id, kind, position)
 	_next_enemy_id += 1
+	if e.boss:
+		e.max_health *= 1.0 + Tuning.ENEMIES[kind]["health_per_extra_player"] * (_party_size - 1)
+		e.health = e.max_health
+		_enter_boss_phase(e, 1)
 	_enemies.append(e)
 	return e
+
+
+## Hurts an enemy (a Host-side command, for Level scripting and tests); armor applies.
+func damage_enemy(enemy_id: int, amount: float) -> void:
+	for e in _enemies:
+		if e.id == enemy_id:
+			e.hurt(amount)
 
 
 ## Places the map's groups: each entry is {area, at, enemies: {kind: count},
@@ -264,6 +279,10 @@ func step() -> void:
 			_enemies.remove_at(i)
 	for e in _enemies:
 		_update_enemy(e)
+	for s: Array in _pending_spawns:
+		var add := _add_enemy(s[0], s[1])
+		add.area = s[2]
+	_pending_spawns.clear()
 	_update_projectiles()
 	_update_level()
 
@@ -283,6 +302,7 @@ func snapshot() -> Dictionary:
 			"id": e.id, "kind": e.kind, "position": e.position,
 			"health": e.health, "max_health": e.max_health, "stunned": e.stun_left > 0.0,
 			"armor": e.armor_state(), "armor_back_in": e.armor_broken_left, "winding": e.windup_left > 0.0, "awake": e.awake,
+			"boss": e.boss, "phase": e.phase, "telegraph": _telegraph_of(e),
 		})
 	var beacons := []
 	for b in _beacons:
@@ -291,7 +311,7 @@ func snapshot() -> Dictionary:
 	var projectiles := []
 	for q in _projectiles:
 		var shown := {"id": q["id"], "kind": q["kind"], "position": q["position"]}
-		if q["kind"] == "lob":
+		if q["kind"] in ["lob", "slam"]:
 			shown.merge({"to": q["to"], "progress": 1.0 - q["time_left"] / q["flight"], "splash": q["splash"]})
 		projectiles.append(shown)
 	var level := {
@@ -546,12 +566,17 @@ func _update_enemy(e: EnemyState) -> void:
 	e.attack_cooldown = _tick_down(e.attack_cooldown)
 	e.armor_broken_left = _tick_down(e.armor_broken_left)
 	e.replan_left = _tick_down(e.replan_left)
+	if e.boss:
+		e.stun_left = 0.0  # a stun breaks the boss's armor but never freezes it
 	if e.stun_left > 0.0:
 		e.stun_left = _tick_down(e.stun_left)
 		e.windup_left = 0.0
 		return
 	if not e.awake:
 		return  # waiting in its Area
+	if e.boss:
+		_update_boss(e)
+		return
 	var target := _enemy_target(e)
 	var a: Dictionary = e.attack
 	if target == null:
@@ -571,6 +596,143 @@ func _update_enemy(e: EnemyState) -> void:
 	if e.attack_cooldown == 0.0 and e.position.distance_to(target.position) <= a["reach"] \
 			and _clear_line(e.position, target.position):
 		e.windup_left = a["windup"]
+
+
+# --- the boss (ticket 18) -------------------------------------------------------
+
+func _phase_of(e: EnemyState) -> int:
+	var frac := e.health / e.max_health
+	var phases: Array = Tuning.BOSS["phases"]
+	for i in phases.size():
+		if frac > phases[i]["until"]:
+			return i + 1
+	return phases.size()
+
+
+func _enter_boss_phase(e: EnemyState, phase: int) -> void:
+	var p: Dictionary = Tuning.BOSS["phases"][phase - 1]
+	e.phase = phase
+	e.armor = Tuning.BOSS["armor"] if p["armored"] else {}
+	e.armor_broken_left = 0.0
+	e.ring_left = p["ring_every"] * 0.5
+	e.slam_left = p["slam_every"] * 0.6
+	e.charge_left = p["charge_every"]
+	var n: int = p["summon"] + (Tuning.BOSS["summon_per_extra_player"] * (_party_size - 1) if p["summon"] > 0 else 0)
+	for k in n:
+		_pending_spawns.append(["grunt", _move_body(e.position + Vector2.from_angle(TAU * k / maxi(n, 1)) * (e.radius + 50.0), 14.0), e.area])
+
+
+## The Warden: changes phase as its health falls, never freezes from a stun
+## (its armor still breaks), walks after the nearest player it can see, and
+## takes turns at its attacks: the ring of shots, the slam, the charge.
+func _update_boss(e: EnemyState) -> void:
+	var phase := _phase_of(e)
+	if phase > e.phase:
+		_enter_boss_phase(e, phase)
+		_events.append({"type": "boss_phase", "enemy": e.id, "phase": phase})
+	var p: Dictionary = Tuning.BOSS["phases"][e.phase - 1]
+	if not e.charge.is_empty():
+		_boss_charge(e)
+		return
+	var target := _enemy_target(e)
+	if target == null:
+		_search(e)
+		return
+	if e.windup_left > 0.0:
+		e.windup_left = _tick_down(e.windup_left)
+		if e.windup_left == 0.0:
+			_boss_ring(e)
+		return
+	e.ring_left = _tick_down(e.ring_left)
+	e.slam_left = _tick_down(e.slam_left)
+	if p["charge_every"] > 0.0:
+		e.charge_left = _tick_down(e.charge_left)
+	if p["charge_every"] > 0.0 and e.charge_left == 0.0:
+		_boss_start_charge(e, target)
+		return
+	if e.slam_left == 0.0:
+		_boss_slam(e)
+		e.slam_left = p["slam_every"]
+	if e.ring_left == 0.0:
+		e.windup_left = Tuning.BOSS["ring"]["windup"]  # the body flashes, then the ring goes out
+		e.ring_left = p["ring_every"]
+		return
+	var stop: float = e.attack["keep_distance"]
+	if e.position.distance_to(target.position) > stop:
+		_walk_toward(e, target.position, stop)
+
+
+func _boss_ring(e: EnemyState) -> void:
+	var r: Dictionary = Tuning.BOSS["ring"]
+	var start := _rng.randf() * TAU
+	for k in r["shots"]:
+		var dir := Vector2.from_angle(start + TAU * k / r["shots"])
+		_projectiles.append({"id": _next_projectile_id, "kind": "glob", "enemy": e.id, "damage": r["damage"],
+			"position": e.position + dir * e.radius, "velocity": dir * r["speed"],
+			"radius": r["projectile_radius"], "range_left": r["reach"]})
+		_next_projectile_id += 1
+	_events.append({"type": "enemy_fire", "enemy": e.id, "kind": "ring", "from": e.position, "to": e.position})
+
+
+## Marks a slam where most standing players it can see stand together (the
+## one with the most teammates close by, and those teammates).
+func _boss_slam(e: EnemyState) -> void:
+	var s: Dictionary = Tuning.BOSS["slam"]
+	var best: Array[PlayerState] = []
+	for p in _players:
+		if not _sees(e, p) or e.position.distance_to(p.position) > s["reach"]:
+			continue
+		var group: Array[PlayerState] = [p]
+		for q in _players:
+			if q != p and not q.is_downed() and q.position.distance_to(p.position) <= s["cluster"]:
+				group.append(q)
+		if group.size() > best.size():
+			best = group
+	if best.is_empty():
+		return
+	var at := Vector2.ZERO
+	for p in best:
+		at += p.position
+	at /= best.size()
+	_projectiles.append({"id": _next_projectile_id, "kind": "slam", "enemy": e.id, "damage": s["damage"],
+		"from": at, "to": at, "position": at, "flight": s["windup"], "time_left": s["windup"], "splash": s["radius"]})
+	_next_projectile_id += 1
+
+
+func _boss_start_charge(e: EnemyState, target: PlayerState) -> void:
+	var c: Dictionary = Tuning.BOSS["charge"]
+	var dir := e.position.direction_to(target.position)
+	var length := minf(c["length"], _solid_distance(e.position, e.position + dir * c["length"]) - e.radius)
+	e.charge = {"from": e.position, "to": e.position + dir * maxf(length, 0.0), "windup_left": c["windup"], "hit": {}}
+
+
+## A charge: stands still while its line shows, then dashes along it, hitting
+## each player it touches once, and stops at the end (or rock).
+func _boss_charge(e: EnemyState) -> void:
+	var c: Dictionary = Tuning.BOSS["charge"]
+	if e.charge["windup_left"] > 0.0:
+		e.charge["windup_left"] = _tick_down(e.charge["windup_left"])
+		return
+	var to: Vector2 = e.charge["to"]
+	var step := minf(c["speed"] * DT, e.position.distance_to(to))
+	var before := e.position
+	e.position = _move_body(e.position + e.position.direction_to(to) * step, e.radius)
+	for p in _players:
+		if p.is_downed() or e.charge["hit"].has(p.id):
+			continue
+		if Geometry2D.get_closest_point_to_segment(p.position, before, e.position).distance_to(p.position) <= e.radius + Tuning.PLAYER_RADIUS:
+			e.charge["hit"][p.id] = true
+			_hurt_player(p, c["damage"])
+			_events.append({"type": "charge_hit", "player": p.id})
+	if e.position.distance_to(to) < 1.0 or e.position.distance_to(before) < 0.5:
+		e.charge = {}
+		e.charge_left = Tuning.BOSS["phases"][e.phase - 1]["charge_every"]
+
+
+func _telegraph_of(e: EnemyState) -> Dictionary:
+	if e.charge.is_empty() or e.charge["windup_left"] <= 0.0:
+		return {}
+	return {"type": "line", "from": e.charge["from"], "to": e.charge["to"], "width": Tuning.BOSS["charge"]["width"]}
 
 
 ## Who an awake enemy goes after: in waves, the nearest living player; on an
@@ -749,7 +911,7 @@ func _enemy_fire(e: EnemyState, target: PlayerState) -> void:
 func _update_projectiles() -> void:
 	var done: Array[Dictionary] = []
 	for q in _projectiles:
-		if q["kind"] == "lob":
+		if q["kind"] in ["lob", "slam"]:
 			q["time_left"] = _tick_down(q["time_left"])
 			var t: float = 1.0 - q["time_left"] / q["flight"]
 			q["position"] = (q["from"] as Vector2).lerp(q["to"], t)
@@ -1270,6 +1432,13 @@ class EnemyState:
 	var calm_left := 0.0  # nobody in sight: goes back to waiting when this runs out
 	var path := PackedVector2Array()
 	var replan_left := 0.0
+	# The boss (ticket 18):
+	var boss := false
+	var phase := 0
+	var ring_left := 0.0
+	var slam_left := 0.0
+	var charge_left := 0.0
+	var charge := {}  # {from, to, windup_left, hit: {player id: true}} while charging
 
 	func _init(p_id: int, p_kind: String, p_position: Vector2) -> void:
 		var stats: Dictionary = Tuning.ENEMIES[p_kind]
@@ -1282,6 +1451,7 @@ class EnemyState:
 		radius = stats["radius"]
 		attack = stats["attack"]
 		armor = stats.get("armor", {})
+		boss = stats.get("boss", false)
 
 	## Takes damage, cut down by intact armor.
 	func hurt(amount: float) -> void:

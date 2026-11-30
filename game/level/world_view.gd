@@ -34,6 +34,8 @@ const WINDUP_GLOW := Color("fff1b0")
 const GLOB := Color("d4f046")
 const LOB_SHOT := Color("ff9a3c")
 const DANGER := Color("ff4d4d")
+## The boss (ticket 18): a big plum construct; its charge line and slam circle are red.
+const WARDEN_BODY := Color("7d3a72")
 ## Beacons (ticket 26): a pylon with the area to stand in; the Checkpoint's glows.
 const BEACON_IDLE := Color("9fe3ff")
 const BEACON_ACTIVE := Color("4dffd2")
@@ -365,6 +367,9 @@ func _draw() -> void:
 		var r_enemy: float = kind["radius"]
 		var stunned: bool = g.get("stunned", false)
 		var body := UI.ENEMY if g["kind"] == "grunt" else UI.ENEMY.darkened(0.35)
+		if g.get("boss", false):
+			body = WARDEN_BODY
+			_telegraph(g.get("telegraph", {}))
 		var asleep: bool = not g.get("awake", true)
 		if asleep:
 			body = Color(body.darkened(0.35).lerp(UI.MUTED, 0.3), 0.75)  # dimmed: hasn't noticed you
@@ -721,6 +726,22 @@ func _beacon(b: Dictionary) -> void:
 		draw_arc(pos, reach - 8.0, -PI / 2, -PI / 2 + TAU * progress, 48, Color.WHITE, 5.0)
 
 
+## A charge coming: a red band from the boss toward where it will dash, with an arrowhead.
+func _telegraph(t: Dictionary) -> void:
+	if t.get("type") != "line":
+		return
+	var from: Vector2 = t["from"]
+	var to: Vector2 = t["to"]
+	if from.distance_to(to) < 1.0:
+		return
+	var dir := from.direction_to(to)
+	var side: Vector2 = dir.orthogonal() * float(t["width"]) / 2.0
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 90.0)
+	draw_colored_polygon(PackedVector2Array([from + side, to + side, to - side, from - side]), Color(DANGER, 0.16 + 0.12 * pulse))
+	draw_polyline(PackedVector2Array([from + side, to + side, to - side, from - side, from + side]), Color(DANGER, 0.8), 2.5)
+	draw_colored_polygon(PackedVector2Array([to + dir * 30.0, to + side * 1.4, to - side * 1.4]), Color(DANGER, 0.6))
+
+
 ## Just woke (spotted a player): a red "!" popping up above the enemy.
 func _alert_mark(pos: Vector2, radius: float, left: float) -> void:
 	var pop := 1.0 + 0.4 * clampf((left - 0.7) / 0.2, 0.0, 1.0)
@@ -735,6 +756,14 @@ func _alert_mark(pos: Vector2, radius: float, left: float) -> void:
 ## with a red circle that fills as it falls.
 func _projectile(q: Dictionary) -> void:
 	var pos: Vector2 = q["position"]
+	if q["kind"] == "slam":
+		# The boss's slam: the circle fills, then it lands.
+		var t: float = q.get("progress", 0.0)
+		var splash: float = q.get("splash", 100.0)
+		draw_circle(q["to"], splash, Color(DANGER, 0.14 + 0.22 * t))
+		draw_arc(q["to"], splash, 0, TAU, 48, Color(DANGER, 0.95), 3.5)
+		draw_circle(q["to"], splash * t, Color(DANGER, 0.25))
+		return
 	if q["kind"] == "lob":
 		var t: float = q.get("progress", 0.0)
 		var to: Vector2 = q["to"]

@@ -94,8 +94,8 @@ const MAP := {
 		{"area": "Alien Forest", "at": Vector2(-450, -900), "enemies": {"grunt": 2, "armored": 1}, "per_extra_player": {"grunt": 0.5}},
 		{"area": "Alien Forest", "at": Vector2(420, -780), "enemies": {"grunt": 2}, "per_extra_player": {"grunt": 0.5}},
 		{"area": "Alien Forest", "at": Vector2(-60, -1320), "enemies": {"grunt": 2, "armored": 1}, "per_extra_player": {"grunt": 0.5, "armored": 0.25}},
-		# Stand-in for the boss (ticket 18).
-		{"area": "Boss Arena", "at": Vector2(0, -1940), "enemies": {"grunt": 3, "armored": 2}, "per_extra_player": {"grunt": 0.5, "armored": 0.25}},
+		# The boss (ticket 18): the Warden, waiting in the middle of its arena.
+		{"area": "Boss Arena", "at": Vector2(0, -1940), "enemies": {"warden": 1}},
 	],
 	"spawns": [
 		Vector2(-100, 900), Vector2(0, 100), Vector2(-800, 150), Vector2(-145, -320), Vector2(145, -320),

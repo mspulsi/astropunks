@@ -4,6 +4,8 @@
 
 **Blocked by:** 29 (Enemies attack with projectiles)
 
+**From the user (2026-11-29):** "I don't want things to be overly dependent on just one class/the tank, which I feel like is a problem with having only armored enemies as the harder enemies right now." New enemies should be hard in ways that need the whole Party (speed, dashes, spreads, pressure on positioning), not more armor that only a Support/Tank can open. Worth reconsidering whether other Roles can crack armor too.
+
 **Status:** needs-info
 
 **Needs from the human:** a design pass on which two or three enemy types to build first, how each moves and attacks, and how each is telegraphed so it stays fair on a phone.

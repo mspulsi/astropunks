@@ -103,6 +103,32 @@ const ENEMIES := {
 		"armor": {"damage_taken": 0.2, "break": 4.0},
 		"attack": {"kind": "lob", "reach": 300.0, "keep_distance": 180.0, "windup": 0.6, "interval": 2.6,
 			"flight": 0.9, "splash": 55.0, "damage": 20.0}},
+	# The boss (ticket 18); its attacks are in BOSS below. Health grows by
+	# health_per_extra_player of the base for each extra player.
+	"warden": {"max_health": 2400.0, "health_per_extra_player": 0.6, "speed": 70.0, "radius": 44.0, "sight": 420.0, "boss": true,
+		"attack": {"kind": "boss", "reach": 0.0, "keep_distance": 170.0, "windup": 0.5, "interval": 1.0}},
+}
+
+## The Warden's fight (ticket 18, designed with the user 2026-11-29). Phases by
+## health: armored, then exposed but more aggressive, then armored again
+## (the user: not overly dependent on the Support/Tank). until: the health
+## fraction where the next phase starts; *_every: seconds between attacks (0:
+## not in this phase); summon: grunts called in when the phase starts (plus
+## summon_per_extra_player for each extra player). First numbers.
+##   ring:   a ring of short-range shots outward, so nobody can just run over it
+##   slam:   a circle marked where most players stand together, slammed after windup
+##   charge: a line marked toward a player, then a dash along it hitting anyone in the way
+const BOSS := {
+	"armor": {"damage_taken": 0.2, "break": 4.0},
+	"phases": [
+		{"until": 0.7, "armored": true, "ring_every": 2.2, "slam_every": 6.0, "charge_every": 0.0, "summon": 0},
+		{"until": 0.4, "armored": false, "ring_every": 1.8, "slam_every": 5.0, "charge_every": 6.5, "summon": 3},
+		{"until": 0.0, "armored": true, "ring_every": 1.5, "slam_every": 4.5, "charge_every": 5.0, "summon": 4},
+	],
+	"summon_per_extra_player": 1,
+	"ring": {"shots": 14, "windup": 0.5, "speed": 260.0, "reach": 200.0, "damage": 8.0, "projectile_radius": 9.0},
+	"slam": {"windup": 1.3, "radius": 120.0, "damage": 35.0, "reach": 600.0, "cluster": 160.0},
+	"charge": {"windup": 1.0, "length": 560.0, "width": 70.0, "speed": 650.0, "damage": 30.0},
 }
 
 ## Level definitions. waves: grunts (and armored enemies) per wave for a Party

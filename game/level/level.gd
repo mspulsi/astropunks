@@ -62,6 +62,8 @@ var _ended := false
 var _acc := 0.0
 var _kills := 0
 var _swap_button: Button
+var _boss_box: VBoxContainer  # the boss's name and health bar (ticket 18)
+var _boss_bar: ProgressBar
 var _deciding := false  # the Level failed: waiting on retry or quit (ticket 26)
 
 
@@ -163,6 +165,28 @@ func _build_hud() -> void:
 	_leave.text = "Leave"
 	_leave.pressed.connect(_on_leave)
 	bar.add_child(_leave)
+
+	# The boss's health, for every player while it is awake (ticket 18).
+	_boss_box = VBoxContainer.new()
+	_boss_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_boss_box.offset_top = 52
+	_boss_box.offset_left = -180
+	_boss_box.offset_right = 180
+	_boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_box.visible = false
+	add_child(_boss_box)
+	var boss_name := label("The Warden", false, 16)
+	boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_over_world(boss_name)
+	_boss_box.add_child(boss_name)
+	_boss_bar = ProgressBar.new()
+	_boss_bar.custom_minimum_size = Vector2(360, 14)
+	_boss_bar.show_percentage = false
+	_boss_bar.add_theme_stylebox_override("background", UI.flat(Color(0, 0, 0, 0.55)))
+	var boss_fill := UI.flat(Color("c0508f"))
+	boss_fill.set_content_margin_all(0)
+	_boss_bar.add_theme_stylebox_override("fill", boss_fill)
+	_boss_box.add_child(_boss_bar)
 
 	# Change Role (ticket 15): shown while standing at a Beacon in a quiet moment.
 	_swap_button = Button.new()
@@ -585,6 +609,13 @@ func _on_snapshot(snap: Dictionary) -> void:
 	_health.value = 100.0 * me["health"] / me["max_health"]
 	if me["role"] != _role:
 		_apply_role(me["role"])
+	var boss := {}
+	for e: Dictionary in snap["enemies"]:
+		if e.get("boss", false) and e.get("awake", false):
+			boss = e
+	_boss_box.visible = not boss.is_empty()
+	if not boss.is_empty():
+		_boss_bar.value = 100.0 * boss["health"] / boss["max_health"]
 	_swap_button.visible = _can_swap(snap, me) and not _notice
 	_health_text.text = "%s   %d / %d" % [_role.capitalize().replace(" ", "/"), me["health"], me["max_health"]]
 	var ability: String = Tuning.ROLES[_role]["ability"]
