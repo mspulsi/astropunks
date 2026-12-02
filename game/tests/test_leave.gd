@@ -51,11 +51,17 @@ func test_continuing_without_a_player_removes_their_character() -> void:
 
 
 func test_the_level_keeps_scaling_to_the_party_size_at_the_start() -> void:
-	var level := {"waves": [{"grunts": 2}], "grunts_per_extra_player": 2, "spawn_distance": 300.0}
-	var sim := Simulation.new([{"id": 1, "role": "damager"}, {"id": 2, "role": "damager"}, {"id": 3, "role": "damager"}], level)
-	sim.remove_player(3)  # gone before the first wave arrives
+	# The boss calls in grunts sized for the Party at the start, even after two left.
+	var sim := Simulation.new([{"id": 1, "role": "damager"}, {"id": 2, "role": "damager"}, {"id": 3, "role": "damager"}])
+	var boss := sim.spawn_enemy("warden", Vector2(300, 0))
+	sim.remove_player(2)
+	sim.remove_player(3)
+	var max_health: float = sim.snapshot()["enemies"][0]["max_health"]
+	sim.damage_enemy(boss, max_health * 0.35 / Tuning.BOSS["armor"]["damage_taken"])  # armored: into phase 2
 	sim.step()
-	check_eq(sim.snapshot()["enemies"].size(), 2 + 2 * 2, "the wave is still sized for the three who started")
+	var adds: int = sim.snapshot()["enemies"].size() - 1
+	check_eq(adds, Tuning.BOSS["phases"][1]["summon"] + 2 * Tuning.BOSS["summon_per_extra_player"],
+		"grunts called in for the three who started")
 
 
 func test_continuing_without_the_only_standing_player_fails_the_level() -> void:

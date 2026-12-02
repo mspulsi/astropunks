@@ -2,8 +2,8 @@ extends Screen
 ## S18. The end of a Level: outcome and a summary of the run.
 ## (Recording it as a Level Result comes with ticket 04.)
 ##
-## args: outcome ("won" | "failed"), time (s), waves, waves_cleared, kills,
-## areas, areas_cleared (explored map Levels, instead of waves), level,
+## args: outcome ("won" | "failed"), time (s), kills, areas, areas_cleared,
+## beacon (the last one used), level,
 ## party_size, role, reason ("host_lost" when the Host left), networked,
 ## net ({ping, lost, stalls, is_host}: network quality, for playtests).
 
@@ -20,8 +20,7 @@ func build() -> void:
 	var rows := [
 		["Outcome", "Won" if won else "Failed"],
 		["Time", "%d:%02d" % [secs / 60, secs % 60]],
-		["Areas cleared", "%d / %d" % [args.get("areas_cleared", 0), args.get("areas", 0)]] if args.get("areas", 0) > 0
-			else ["Waves cleared", "%d / %d" % [args.get("waves_cleared", 0), args.get("waves", 0)]],
+		["Areas cleared", "%d / %d" % [args.get("areas_cleared", 0), args.get("areas", 0)]],
 		["Enemies defeated", str(args.get("kills", 0))],
 		["Party size", str(args.get("party_size", 1))],
 	]

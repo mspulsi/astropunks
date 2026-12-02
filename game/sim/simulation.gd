@@ -33,12 +33,12 @@ extends RefCounted
 ##   projectiles: [{id, kind: "glob" | "lob" | "slam", position, to (lob, slam: landing spot),
 ##                  progress (lob, slam: 0..1 of its flight or windup), splash (lob, slam)}]
 ##   enemies: [{id, kind, position, health, max_health, stunned, winding (about to fire),
-##              awake (false while waiting on a map; always true in waves),
+##              awake (false while waiting in its Area),
 ##              boss, phase, telegraph ({} or {type: "line", from, to, width}: a charge coming),
 ##              armor: "none" | "intact" | "broken", armor_back_in (seconds, 0 unless broken)}]
 ##   zones:   [{id, player, position, radius, time_left}]   heal zones on the ground
 ##   beacons: [{name, position, progress (0..1 while being used), active (the Checkpoint)}]
-##   level:   {phase: "fight" | "breather" | "done", wave, waves, breather_left,
+##   level:   {phase: "fight" | "breather" | "done",
 ##             outcome: "" | "won" | "failed", time, explore (a map with groups),
 ##             areas_cleared: [Area names whose groups are all beaten], areas_total}
 ##   events:  things that happened during the latest step:
@@ -56,31 +56,31 @@ extends RefCounted
 ##            {type: "downed", player}
 ##            {type: "revived", player}
 ##            {type: "bled_out", player}
-##            {type: "wave", wave}
 ##            {type: "alert", enemies: [ids]}      a waiting group woke
 ##            {type: "checkpoint", beacon}         a Beacon was used: Checkpoint saved
 ##            {type: "role_changed", player, role}   a player swapped Role at a Beacon
 ##            {type: "boss_phase", enemy, phase}   the boss entered a new phase (ticket 18)
 ##            {type: "charge_hit", player}         the boss's charge hit a player
 ##
-## Level definition (optional, see Tuning.LEVELS): waves, grunts_per_extra_player,
-## breather, spawn_distance, arena, map. Without one, nothing spawns on its own.
+## Level definition (optional, see Tuning.LEVELS): {map}. Without a map,
+## nothing spawns on its own (tests add enemies with spawn_enemy).
 ## A map with enemy "groups" is an explored Level (ticket 24, ADR 0006): its
 ## groups wait in their Areas from the start and wake on sight or when hurt;
 ## awake enemies chase what they can see and find paths round Barriers. The
-## phase is "fight" while any enemy is awake and "breather" otherwise, and the
-## Level is won when every enemy is beaten (no waves).
+## phase is "fight" while any enemy is awake and "breather" otherwise, and a
+## Level with groups is won when every enemy is beaten. (Waves of enemies were
+## the first design; they were removed on 2026-12-02.)
 ## A map (a path to a map file, or the map Dictionary itself; format in
 ## res://data/maps/outpost.gd) is made of shaped Areas: the ground anyone can
 ## stand on is all of them joined together, and its edge works like a Solid
 ## Barrier. Inside, Solid and Gap Barriers block movement, Solid also blocks
 ## shots and abilities, Cover blocks neither. Players then start at the map's
-## start spot, and waves come from its spawn points.
+## start spot.
 ## A Downed player is revived by a standing teammate staying close for
 ## Tuning.REVIVE.time, or is out for good once the bleed-out time runs out. In
 ## a 2-player Party a Downed (not out) player also gets up when a Fight ends.
-## The Level fails when every player is Downed and is won when the last wave
-## is cleared. The outcome is reported; stepping further changes nothing about it.
+## The Level fails when every player is Downed. The outcome is reported;
+## stepping further changes nothing about it.
 
 const Tuning := preload("res://sim/tuning.gd")
 
@@ -99,9 +99,7 @@ var _zones: Array[Dictionary] = []  # {id, player, position, radius, time_left}
 var _next_zone_id := 1
 var _events: Array[Dictionary] = []
 var _level := {}
-var _wave := 0
-var _phase := "fight"
-var _breather_left := 0.0
+var _phase := "breather"
 var _outcome := ""
 var _rng := RandomNumberGenerator.new()
 var _map := {}
@@ -112,7 +110,7 @@ var _solids: Array[PackedVector2Array] = []  # no shooting or blasting through: 
 var _solid_boxes: Array[Rect2] = []
 var _areas: Array[Dictionary] = []  # {name, polygon}
 var _covers: Array[PackedVector2Array] = []
-var _explore := false  # a map with groups: enemies wait in Areas instead of waves
+var _explore := false  # a map with groups: won when they are all beaten
 var _groups := {}  # group name -> Array of EnemyState
 var _group_areas := {}  # Area name -> true, for every Area that has a group
 var _grid: AStarGrid2D = null  # walkable cells for enemy paths (maps only)
@@ -152,10 +150,10 @@ func _init(party: Array, level := {}, checkpoint := {}) -> void:
 		_players.append(p)
 	_level = level
 	_rng.seed = level.get("seed", 1)
+	if not _map.is_empty():
+		_build_grid()
 	if not _map.get("groups", []).is_empty():
 		_explore = true
-		_phase = "breather"
-		_build_grid()
 		_place_groups()
 
 
@@ -263,8 +261,6 @@ func set_input(player_id: int, input: Dictionary) -> void:
 func step() -> void:
 	_tick += 1
 	_events.clear()
-	if _tick == 1:
-		_start_next_wave()
 	_update_zones()
 	for p in _players:
 		_update_player(p)
@@ -315,8 +311,7 @@ func snapshot() -> Dictionary:
 			shown.merge({"to": q["to"], "progress": 1.0 - q["time_left"] / q["flight"], "splash": q["splash"]})
 		projectiles.append(shown)
 	var level := {
-		"phase": _phase, "wave": _wave, "waves": _waves().size(),
-		"breather_left": _breather_left, "outcome": _outcome, "time": _tick * DT,
+		"phase": _phase, "outcome": _outcome, "time": _tick * DT,
 		"explore": _explore, "areas_cleared": _areas_cleared(), "areas_total": _group_areas.size(),
 	}
 	return {"tick": _tick, "players": players, "enemies": enemies, "projectiles": projectiles, "beacons": beacons, "zones": _zones.duplicate(true),
@@ -735,8 +730,8 @@ func _telegraph_of(e: EnemyState) -> Dictionary:
 	return {"type": "line", "from": e.charge["from"], "to": e.charge["to"], "width": Tuning.BOSS["charge"]["width"]}
 
 
-## Who an awake enemy goes after: in waves, the nearest living player; on an
-## explored map, the nearest one it can see (remembering where it saw them).
+## Who an awake enemy goes after: without groups (tests), the nearest living
+## player; on an explored map, the nearest one it can see (remembering where).
 func _enemy_target(e: EnemyState) -> PlayerState:
 	if not _explore:
 		return _nearest_living_player(e.position)
@@ -963,105 +958,28 @@ func _hurt_player(p: PlayerState, amount: float) -> void:
 		_events.append({"type": "downed", "player": p.id})
 
 
-# --- Level: waves, Breathers, outcome -----------------------------------------
+# --- Level: Fights, Breathers, outcome ----------------------------------------
 
-func _waves() -> Array:
-	return _level.get("waves", [])
-
-
+## A Fight while any enemy is awake, a Breather otherwise (the 2-player
+## auto-revive comes when a Fight ends). Every player Downed fails the Level; a
+## Level with groups is won when every enemy is beaten.
 func _update_level() -> void:
 	if _outcome != "":
 		return
 	if _players.all(func(p: PlayerState) -> bool: return p.is_downed()):
 		_finish("failed")
 		return
-	if _explore:
-		var fighting := _enemies.any(func(e: EnemyState) -> bool: return e.awake)
-		if _phase == "fight" and not fighting:
-			_end_fight()
-		_phase = "fight" if fighting else "breather"
-		if _enemies.is_empty():
-			_finish("won")
-		return
-	if _waves().is_empty():
-		return
-	if _phase == "fight" and _enemies.is_empty():
+	var fighting := _enemies.any(func(e: EnemyState) -> bool: return e.awake)
+	if _phase == "fight" and not fighting:
 		_end_fight()
-		if _wave >= _waves().size():
-			_finish("won")
-		else:
-			_phase = "breather"
-			_breather_left = _level.get("breather", 0.0)
-	elif _phase == "breather":
-		_breather_left = _tick_down(_breather_left)
-		if _breather_left == 0.0:
-			_start_next_wave()
-
-
-func _start_next_wave() -> void:
-	if _wave >= _waves().size():
-		return
-	_wave += 1
-	_phase = "fight"
-	_breather_left = 0.0
-	var wave: Dictionary = _waves()[_wave - 1]
-	var extra := _party_size - 1
-	var grunts: int = wave.get("grunts", 0) + _level.get("grunts_per_extra_player", 0) * extra
-	var armored: int = wave.get("armored", 0)
-	if armored > 0:
-		armored += floori(_level.get("armored_per_extra_player", 0.0) * extra)
-	var count := grunts + armored
-	# Armored enemies are spread evenly around the ring among the grunts.
-	var kinds := []
-	kinds.resize(count)
-	kinds.fill("grunt")
-	for k in armored:
-		kinds[floori((k + 0.5) * count / armored)] = "armored"
-	var center := Vector2.ZERO
-	for p in _players:
-		center += p.position
-	center /= _players.size()
-	# On a map the wave gathers at a spawn point; otherwise it rings the Party.
-	var spawn_point: Variant = _pick_spawn_point(center)
-	var distance: float = _level.get("spawn_distance", 500.0) if spawn_point == null else 70.0
-	var origin: Vector2 = center if spawn_point == null else spawn_point
-	var start := _rng.randf() * TAU
-	for i in count:
-		var angle := start + TAU * i / count + _rng.randf_range(-0.2, 0.2)
-		spawn_enemy(kinds[i], _move_body(origin + Vector2.from_angle(angle) * distance, Tuning.ENEMIES[kinds[i]]["radius"]))
-	_events.append({"type": "wave", "wave": _wave})
+	_phase = "fight" if fighting else "breather"
+	if _explore and _enemies.is_empty():
+		_finish("won")
 
 
 func _finish(outcome: String) -> void:
 	_outcome = outcome
 	_phase = "done"
-	_breather_left = 0.0
-
-
-## The nearest of the map's spawn points at least min_spawn_distance from
-## the Party (or the farthest, if none is that far); null without a map.
-func _pick_spawn_point(party_center: Vector2) -> Variant:
-	var points: Array = _map.get("spawns", [])
-	if points.is_empty():
-		return null
-	var min_dist: float = _level.get("min_spawn_distance", 0.0)
-	var best: Variant = null
-	var farthest: Vector2 = points[0]
-	for q: Vector2 in points:
-		var d := q.distance_to(party_center)
-		if d > farthest.distance_to(party_center):
-			farthest = q
-		if d >= min_dist and (best == null or d < (best as Vector2).distance_to(party_center)):
-			best = q
-	return best if best != null else farthest
-
-
-func _clamp_to_arena(pos: Vector2, radius: float) -> Vector2:
-	var size: Vector2 = _map.get("size", _level.get("arena", Vector2.ZERO))
-	if size == Vector2.ZERO:
-		return pos
-	var half: Vector2 = size / 2.0 - Vector2(radius, radius)
-	return pos.clamp(-half, half)
 
 
 # --- map: Barriers and Areas ------------------------------------------------------
@@ -1143,7 +1061,6 @@ static func _box_of(poly: PackedVector2Array) -> Rect2:
 ## Pushing straight off the nearest edge is what makes bodies slide along
 ## edges and Barriers instead of sticking.
 func _move_body(pos: Vector2, radius: float) -> Vector2:
-	pos = _clamp_to_arena(pos, radius)
 	for pass_i in 3:
 		var moved := false
 		if not _ground.is_empty():
@@ -1176,7 +1093,6 @@ func _move_body(pos: Vector2, radius: float) -> Vector2:
 			elif away.length() < radius:
 				pos = closest + away.normalized() * radius
 				moved = true
-		pos = _clamp_to_arena(pos, radius)
 		if not moved:
 			break
 	return pos

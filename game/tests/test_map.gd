@@ -205,21 +205,8 @@ func test_the_outpost_map_loads_from_its_file() -> void:
 		holes = joined[1]
 	check_eq(outlines.size(), 1, "every Area connects into one piece of ground")
 	var sim := Simulation.new([{"id": 1, "role": "damager"}], def)
-	sim.step()
-	check(sim.snapshot()["enemies"].size() > 0, "the first wave spawns")
+	check(sim.snapshot()["enemies"].size() > 0, "its groups are in place")
 	check(_player(sim, 1)["area"] != "", "the player starts in a named Area")
-
-
-func test_waves_on_a_map_spawn_at_its_spawn_points_and_never_inside_a_barrier() -> void:
-	var map := MAP.duplicate(true)
-	map["spawns"] = [Vector2(300, 0), Vector2(0, -700)]  # the first is inside the rock
-	var sim := Simulation.new([{"id": 1, "role": "damager"}], {"map": map, "waves": [{"grunts": 6}]})
-	sim.step()
-	for e: Dictionary in sim.snapshot()["enemies"]:
-		var pos: Vector2 = e["position"]
-		check(not (pos.x > 200.0 - GRUNT_R + 0.5 and pos.x < 400.0 + GRUNT_R - 0.5 and absf(pos.y) < 100.0 + GRUNT_R - 0.5),
-			"grunt %d is not inside the rock (%s)" % [e["id"], pos])
-		check(pos.distance_to(Vector2(300, 0)) < 250.0 or pos.distance_to(Vector2(0, -700)) < 250.0, "grunt %d spawned at a spawn point" % e["id"])
 
 
 # --- the map's shape comes from its Areas ----------------------------------------------
@@ -233,7 +220,6 @@ const L_MAP := {
 		{"name": "Hall", "style": "interior", "points": [Vector2(0, 0), Vector2(1000, 0), Vector2(1000, 200), Vector2(0, 200)]},
 		{"name": "Wing", "style": "forest", "points": [Vector2(0, 0), Vector2(200, 0), Vector2(200, 1000), Vector2(0, 1000)]},
 	],
-	"spawns": [Vector2(600, 600)],  # off the map: spawns are pulled onto the ground
 }
 
 
@@ -270,9 +256,10 @@ func test_shots_do_not_cross_the_edge_of_the_map() -> void:
 
 
 func test_bodies_off_the_map_are_pulled_onto_the_ground() -> void:
-	var sim := Simulation.new([{"id": 1, "role": "damager"}], {"map": L_MAP, "waves": [{"grunts": 4}]})
-	sim.step()
-	check_eq(sim.snapshot()["enemies"].size(), 4, "the wave spawned")
+	var map := L_MAP.duplicate(true)
+	map["groups"] = [{"area": "Hall", "at": Vector2(600, 600), "enemies": {"grunt": 4}}]  # placed off the map
+	var sim := Simulation.new([{"id": 1, "role": "damager"}], {"map": map})
+	check_eq(sim.snapshot()["enemies"].size(), 4, "the group is placed")
 	for e: Dictionary in sim.snapshot()["enemies"]:
 		check(_in_l(e["position"], GRUNT_R), "grunt %d is on the ground (%s)" % [e["id"], e["position"]])
 

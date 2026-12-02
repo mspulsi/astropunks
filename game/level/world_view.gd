@@ -1,5 +1,5 @@
 extends Node2D
-## Draws the Level from simulation snapshots: arena or map terrain, heal zones, players,
+## Draws the Level from simulation snapshots: map terrain, heal zones, players,
 ## grunts and short effects for shots, blasts, stuns, zone drops and kills. The camera follows `me` (the local
 ## player), and positions are interpolated between the last two snapshots so
 ## 30 Hz simulation ticks look smooth at the display's frame rate.
@@ -65,17 +65,13 @@ const STYLES := {
 	"forest": {"floor": Color("435a4b"), "rim": Color("2f4c3a"), "rim_width": 34.0, "detail": Color("4d6655")},
 	"arena": {"floor": Color("5e4e68"), "rim": Color("e690b1"), "rim_width": 22.0, "detail": Color("6b5a76")},
 }
-## The plain practice arena: floor, grid and the ground beyond it.
-const ARENA_FLOOR := Color("525e5a")
-const ARENA_GRID := Color("5d6a65")
-const ARENA_EDGE := Color("8a958f")
-const ARENA_BEYOND := Color("2f3836")
+## Plain ground when there is no map (Levels always have one since the arena was removed).
+const NO_MAP := Color("525e5a")
 ## A thin dark edge around every player and enemy so they read on any floor.
 const BODY_EDGE := Color(0.08, 0.09, 0.1, 0.85)
 const ARMOR_CRACK := Color("ffb347")
 
 var me := 1
-var arena := Vector2.ZERO
 var aim := Vector2.ZERO  # local aim stick, for the aim guide
 var names := {}  # player id -> display name, drawn under the other players (ticket 19)
 var ability_aim := Vector2.ZERO  # local ability stick while aiming (ticket 31), for the preview
@@ -99,8 +95,7 @@ var _visible_from := Vector2.INF  # where it was worked out from
 var _swing_way := {}  # player id -> 1 or -1, the side their last slash was swung from
 
 
-## The Level's map (Simulation.map_of), or {} for a plain arena. Sets the
-## arena to the map's size and prepares the terrain shapes once.
+## The Level's map (Simulation.map_of). Prepares the terrain shapes once.
 func set_map(map: Dictionary) -> void:
 	if map.is_empty():
 		return
@@ -283,23 +278,9 @@ func _draw() -> void:
 	var center := _my_position()
 	var seen := Rect2(center - view, view * 2.0)
 	if _areas.is_empty():
-		# Floor beyond the arena (the arena itself is drawn below).
-		draw_rect(seen, ARENA_BEYOND)
+		draw_rect(seen, NO_MAP)  # no map (tests and dev renders only)
 	else:
 		_draw_map_ground(seen)
-	if arena != Vector2.ZERO:
-		var r := Rect2(-arena / 2.0, arena)
-		draw_rect(r, ARENA_FLOOR)
-		var step := 80.0
-		var x := r.position.x
-		while x <= r.end.x:
-			draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), ARENA_GRID, 2.0)
-			x += step
-		var y := r.position.y
-		while y <= r.end.y:
-			draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), ARENA_GRID, 2.0)
-			y += step
-		draw_rect(r, ARENA_EDGE, false, 6.0)
 
 	for poly in _gaps:
 		draw_colored_polygon(poly, GAP_FILL)

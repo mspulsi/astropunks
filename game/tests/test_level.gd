@@ -1,17 +1,12 @@
 extends "res://tests/case.gd"
-## Test seam 1, continued: the right-stick attack, waves, Breathers and the
-## Level outcome (ticket 07). Inputs and snapshots only.
+## Test seam 1, continued: the right-stick attack, Fights and Breathers, and
+## the Level outcome (tickets 07 and 24; waves were removed on 2026-12-02).
+## Inputs and snapshots only.
 
 const Tuning := preload("res://sim/tuning.gd")
 
 const SHOT: Dictionary = Tuning.ROLES["damager"]["attack"]
 const GRUNT: Dictionary = Tuning.ENEMIES["grunt"]
-const LEVEL := {
-	"waves": [{"grunts": 2}, {"grunts": 3}],
-	"grunts_per_extra_player": 1,
-	"breather": 1.0,
-	"spawn_distance": 300.0,
-}
 
 
 func _run(sim: Simulation, seconds: float) -> void:
@@ -156,65 +151,34 @@ func test_killing_an_enemy_is_reported_as_an_event() -> void:
 
 # --- waves, Breathers and outcome -----------------------------------------------------
 
-func test_no_level_means_no_waves_and_no_outcome() -> void:
+func test_without_a_map_nothing_spawns_and_there_is_no_outcome() -> void:
 	var sim := Simulation.new([{"id": 1, "role": "damager"}])
-	_run(sim, 2.0)
-	check(sim.snapshot()["enemies"].is_empty(), "no enemies spawn on their own")
+	_run(sim, 1.0)
+	check(sim.snapshot()["enemies"].is_empty(), "no enemies on their own")
 	check_eq(_level(sim)["outcome"], "", "no outcome")
 
 
-func test_first_wave_spawns_on_the_first_step() -> void:
-	var sim := Simulation.new([{"id": 1, "role": "damager"}], LEVEL)
-	check_eq(_level(sim)["wave"], 0, "no wave before the first step")
+func test_a_fight_lasts_while_enemies_are_awake_then_a_breather_follows() -> void:
+	var sim := Simulation.new([{"id": 1, "role": "damager"}])
 	sim.step()
-	check_eq(sim.snapshot()["enemies"].size(), 2, "first wave size")
-	check_eq(_level(sim)["wave"], 1, "wave number")
-	check_eq(_level(sim)["waves"], 2, "wave count")
-	check_eq(_level(sim)["phase"], "fight", "phase")
-	for e: Dictionary in sim.snapshot()["enemies"]:
-		check_near(e["position"].length(), LEVEL["spawn_distance"], "spawned at spawn distance", 5.0)
-
-
-func test_wave_size_scales_with_party_size() -> void:
-	var party := []
-	for id in [1, 2, 3]:
-		party.append({"id": id, "role": "damager"})
-	var sim := Simulation.new(party, LEVEL)
+	check_eq(_level(sim)["phase"], "breather", "calm with nobody around")
+	var g := sim.spawn_enemy("grunt", Vector2(400, 0))
 	sim.step()
-	check_eq(sim.snapshot()["enemies"].size(), 2 + 2 * LEVEL["grunts_per_extra_player"], "two extra players add grunts")
-
-
-func test_clearing_a_wave_starts_a_breather_then_the_next_wave() -> void:
-	var sim := Simulation.new([{"id": 1, "role": "damager"}], LEVEL)
-	sim.step()
-	_bot_until(sim, func(s: Dictionary) -> bool: return s["enemies"].is_empty())
-	sim.step()
-	check_eq(_level(sim)["phase"], "breather", "breather after the wave is cleared")
-	check(_level(sim)["breather_left"] > 0.0, "breather has time left")
-	check(sim.snapshot()["enemies"].is_empty(), "no enemies during the breather")
-	_run(sim, LEVEL["breather"] + 0.1)
-	check_eq(_level(sim)["phase"], "fight", "fight resumes")
-	check_eq(_level(sim)["wave"], 2, "second wave")
-	check_eq(sim.snapshot()["enemies"].size(), 3, "second wave size")
-
-
-func test_clearing_the_last_wave_wins_the_level() -> void:
-	var sim := Simulation.new([{"id": 1, "role": "damager"}], LEVEL)
-	var events := _bot_until(sim, func(s: Dictionary) -> bool: return s["level"]["outcome"] != "")
-	check_eq(_level(sim)["outcome"], "won", "won")
-	check_eq(_level(sim)["phase"], "done", "phase done")
-	var kills := events.filter(func(ev: Dictionary) -> bool: return ev["type"] == "killed")
-	check_eq(kills.size(), 5, "every grunt of both waves killed")
-	check(_level(sim)["time"] > 0.0, "level time recorded")
+	check_eq(_level(sim)["phase"], "fight", "an awake enemy: a Fight")
+	sim.damage_enemy(g, 1e9)
+	_run(sim, 0.2)
+	check_eq(_level(sim)["phase"], "breather", "beaten: a Breather")
 
 
 func test_level_fails_when_every_player_is_downed() -> void:
-	var sim := Simulation.new([{"id": 1, "role": "healer_enhancer"}], LEVEL)
+	var sim := Simulation.new([{"id": 1, "role": "healer_enhancer"}])
+	sim.spawn_enemy("grunt", Vector2(60, 0))
 	for i in 60 * Simulation.TICK_RATE:
 		sim.step()
 		if _level(sim)["outcome"] != "":
 			break
 	check_eq(_level(sim)["outcome"], "failed", "failed once the only player is downed")
+	check_eq(_level(sim)["phase"], "done", "and the Level is over")
 
 
 func test_level_continues_while_any_player_is_standing() -> void:
@@ -229,12 +193,3 @@ func test_level_continues_while_any_player_is_standing() -> void:
 			break
 	check(_player(sim, 1)["downed"], "player 1 downed")
 	check_eq(_level(sim)["outcome"], "", "no outcome while player 2 stands")
-
-
-func test_players_stay_inside_the_arena() -> void:
-	var sim := Simulation.new([{"id": 1, "role": "damager"}], {"waves": [], "arena": Vector2(400, 400)})
-	sim.set_input(1, {"move": Vector2(1, 1)})
-	_run(sim, 3.0)
-	var pos: Vector2 = _player(sim, 1)["position"]
-	check_near(pos.x, 200 - Tuning.PLAYER_RADIUS, "stopped at the right wall")
-	check_near(pos.y, 200 - Tuning.PLAYER_RADIUS, "stopped at the bottom wall")

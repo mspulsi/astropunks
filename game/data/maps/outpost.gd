@@ -24,10 +24,8 @@ extends RefCounted
 ##            per extra player, rounded down}, group (entries sharing a name wake
 ##            together; default: each its own), awake (starts hunting the Party)}]
 ##                       enemies waiting in their Areas from the start (ticket 24);
-##                       a map with groups has no waves, and is won when all are beaten
+##                       a map with groups is won when all are beaten
 ##   beacons: [{name, at}]  where the Party saves a Checkpoint (ticket 26)
-##   spawns: [Vector2]   where waves come from on a map without groups (the nearest
-##                       one far enough from the Party)
 
 const MAP := {
 	"start": Vector2(0, 1400),
@@ -96,9 +94,5 @@ const MAP := {
 		{"area": "Alien Forest", "at": Vector2(-60, -1320), "enemies": {"grunt": 2, "armored": 1}, "per_extra_player": {"grunt": 0.5, "armored": 0.25}},
 		# The boss (ticket 18): the Warden, waiting in the middle of its arena.
 		{"area": "Boss Arena", "at": Vector2(0, -1940), "enemies": {"warden": 1}},
-	],
-	"spawns": [
-		Vector2(-100, 900), Vector2(0, 100), Vector2(-800, 150), Vector2(-145, -320), Vector2(145, -320),
-		Vector2(0, -900), Vector2(-500, -1100), Vector2(500, -1000), Vector2(0, -1940),
 	],
 }

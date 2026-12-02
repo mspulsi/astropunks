@@ -86,7 +86,7 @@ func _open_for_capture(screen: String, demo: bool) -> void:
 		"loadout_edit":
 			args["id"] = Store.loadouts[0]["id"]
 		"level_end":
-			args.merge({"outcome": "won", "time": 312.0, "waves": 3, "waves_cleared": 3, "kills": 16, "party_size": 1})
+			args.merge({"outcome": "won", "time": 812.0, "areas": 12, "areas_cleared": 12, "kills": 54, "party_size": 1})
 	_go("home", {"_root": true})
 	if screen != "home":
 		_go(screen, args)
@@ -146,7 +146,7 @@ func _smoke() -> void:
 		["loadout_edit", {"id": first_id}], ["history", {}], ["profile", {}],
 		["lobby_host", {}], ["join", {}], ["ble_test", {}],
 		["lobby_player", {}], ["lan_test", {}], ["practice", {}], ["level", {"role": "support_tank"}], ["level", {"role": "damager", "level": "outpost"}],
-		["level_end", {"outcome": "won", "time": 312.0, "waves": 3, "waves_cleared": 3, "kills": 16}],
+		["level_end", {"outcome": "won", "time": 812.0, "areas": 12, "areas_cleared": 12, "kills": 54}],
 		["home", {}],
 	]
 	for step in plan:

@@ -84,8 +84,6 @@ func build() -> void:
 		if p.get("name") is String:
 			_view.names[p["id"]] = p["name"]
 	_view.set_map(Simulation.map_of(_def))
-	if _view.arena == Vector2.ZERO:
-		_view.arena = _def.get("arena", Vector2.ZERO)
 	add_child(_view)
 
 	match _mode:
@@ -525,7 +523,7 @@ func _give_up() -> void:
 	var level: Dictionary = _latest.get("level", {})
 	_finish({
 		"outcome": "failed", "reason": "host_lost", "time": level.get("time", 0.0),
-		"waves": level.get("waves", 0), "waves_cleared": maxi(level.get("wave", 1) - 1, 0), "kills": _kills,
+		"kills": _kills,
 		"areas": level.get("areas_total", 0), "areas_cleared": level.get("areas_cleared", []).size(),
 	})
 
@@ -630,20 +628,9 @@ func _on_snapshot(snap: Dictionary) -> void:
 	var where: String = area + " · " if area != "" else ""
 	if me.get("hidden", false):
 		where = "Hidden · " + where
-	match level["phase"] if not level.get("explore", false) else "explore":
-		"explore":
-			var cleared := "%d / %d Areas cleared" % [level["areas_cleared"].size(), level["areas_total"]]
-			_status.text = where + cleared
-			if not _notice:
-				_panel.visible = false
-		"fight":
-			_status.text = where + ("Wave %d / %d" % [level["wave"], level["waves"]] if level["wave"] > 0 else "")
-			if not _notice:
-				_panel.visible = false
-		"breather":
-			_status.text = where + "Breather · Wave %d in %d" % [level["wave"] + 1, ceili(level["breather_left"])]
-			if not _notice:
-				_panel.visible = false  # private messages come back at Beacons (ticket 15)
+	_status.text = where + "%d / %d Areas cleared" % [level["areas_cleared"].size(), level["areas_total"]]
+	if not _notice:
+		_panel.visible = false
 
 	if me["downed"] and level["outcome"] == "":
 		if me.get("out", false):
@@ -657,8 +644,7 @@ func _on_snapshot(snap: Dictionary) -> void:
 	if level["outcome"] != "" and not _ended and _mode != "client" and not _deciding:
 		var won: bool = level["outcome"] == "won"
 		var result := {
-			"outcome": level["outcome"], "time": level["time"], "waves": level["waves"],
-			"waves_cleared": level["waves"] if won else maxi(level["wave"] - 1, 0), "kills": _kills,
+			"outcome": level["outcome"], "time": level["time"], "kills": _kills,
 			"areas": level.get("areas_total", 0), "areas_cleared": level.get("areas_cleared", []).size(),
 			"beacon": _sim.checkpoint().get("beacon", ""),
 		}
@@ -786,7 +772,7 @@ func _countdown_again() -> void:
 	_running = true
 
 
-## result: {outcome, time, waves, waves_cleared, kills, reason (optional)}
+## result: {outcome, time, kills, areas, areas_cleared, beacon, reason (optional)}
 func _finish(result: Dictionary) -> void:
 	if _ended:
 		return
@@ -795,7 +781,7 @@ func _finish(result: Dictionary) -> void:
 	var won: bool = result.get("outcome") == "won"
 	if won:
 		_panel_title.text = "Level cleared!"
-		_panel_body.text = "Every enemy defeated." if result.get("areas", 0) > 0 else "All %d waves defeated." % result.get("waves", 0)
+		_panel_body.text = "Every enemy defeated."
 	elif result.get("reason") == "host_lost":
 		_panel_title.text = "The Host left"
 		_panel_body.text = "Without the Host's phone the Level can't go on, so it fails."

@@ -153,24 +153,22 @@ func test_a_bled_out_and_a_downed_player_together_fail_the_level() -> void:
 
 # --- 2-player Party: auto-revive when the Fight ends ---------------------------
 
-const LEVEL := {"waves": [{"grunts": 1}, {"grunts": 1}], "breather": 5.0, "spawn_distance": 250.0}
-
-
-## Player 2 (standing, far from player 1) fights the wave alone by blasting.
-## Returns once the wave is cleared and the Breather has begun.
-func _clear_first_wave(sim: Simulation) -> void:
+## Player 2 (standing, far from player 1) fights one grunt alone by blasting,
+## until it is beaten and the Fight ends.
+func _win_the_fight(sim: Simulation) -> void:
 	for i in 60 * Simulation.TICK_RATE:
 		sim.set_input(2, {"ability": true})
 		sim.step()
-		if sim.snapshot()["level"]["phase"] == "breather":
+		if sim.snapshot()["enemies"].is_empty():
 			return
 
 
 func test_in_a_2_player_party_a_downed_partner_auto_revives_when_the_fight_ends() -> void:
 	var sim := Simulation.new([{"id": 1, "role": "damager", "position": Vector2(-200, 0), "health": 0.0},
-		{"id": 2, "role": "damager", "position": Vector2(200, 0)}], LEVEL)
-	_clear_first_wave(sim)
-	check_eq(sim.snapshot()["level"]["phase"], "breather", "the wave was cleared")
+		{"id": 2, "role": "damager", "position": Vector2(200, 0)}])
+	sim.spawn_enemy("grunt", Vector2(450, 0))
+	_win_the_fight(sim)
+	check_eq(sim.snapshot()["level"]["phase"], "breather", "the Fight ended")
 	var p := _player(sim, 1)
 	check(not p["downed"], "the Downed partner is back up")
 	check_near(p["health"], DAMAGER_MAX * REVIVE["health_fraction"], "at partial health")
@@ -180,21 +178,22 @@ func test_in_a_2_player_party_a_downed_partner_auto_revives_when_the_fight_ends(
 func test_in_a_bigger_party_nobody_auto_revives_when_the_fight_ends() -> void:
 	var sim := Simulation.new([{"id": 1, "role": "damager", "position": Vector2(-200, 0), "health": 0.0},
 		{"id": 2, "role": "damager", "position": Vector2(200, 0)},
-		{"id": 3, "role": "damager", "position": Vector2(200, 40)}], LEVEL)
-	_clear_first_wave(sim)
-	check_eq(sim.snapshot()["level"]["phase"], "breather", "the wave was cleared")
+		{"id": 3, "role": "damager", "position": Vector2(200, 40)}])
+	sim.spawn_enemy("grunt", Vector2(450, 0))
+	_win_the_fight(sim)
+	check_eq(sim.snapshot()["level"]["phase"], "breather", "the Fight ended")
 	check(_player(sim, 1)["downed"], "still Downed: a teammate has to revive them")
 
 
 func test_a_partner_who_bled_out_does_not_auto_revive() -> void:
 	var sim := Simulation.new([{"id": 1, "role": "damager", "position": Vector2(-200, 0), "health": 0.0},
-		{"id": 2, "role": "damager", "position": Vector2(200, 0)}],
-		{"waves": [{"grunts": 1}, {"grunts": 1}], "breather": 5.0, "spawn_distance": 250.0, "arena": Vector2(10000, 10000)})
+		{"id": 2, "role": "damager", "position": Vector2(200, 0)}])
+	sim.spawn_enemy("grunt", Vector2(450, 0))
 	# Player 2 kites the grunt (it is faster) until player 1 has bled out, then fights.
 	sim.set_input(2, {"move": Vector2.RIGHT})
 	_run(sim, REVIVE["bleed_out"] + 0.5)
 	check(_player(sim, 1)["out"], "bled out during the Fight")
 	sim.set_input(2, {"move": Vector2.ZERO})
-	_clear_first_wave(sim)
-	check_eq(sim.snapshot()["level"]["phase"], "breather", "the wave was cleared")
+	_win_the_fight(sim)
+	check_eq(sim.snapshot()["level"]["phase"], "breather", "the Fight ended")
 	check(_player(sim, 1)["out"] and _player(sim, 1)["downed"], "a partner who bled out stays out when the Fight ends")

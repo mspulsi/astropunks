@@ -131,13 +131,9 @@ const BOSS := {
 	"charge": {"windup": 1.0, "length": 560.0, "width": 70.0, "speed": 650.0, "damage": 30.0},
 }
 
-## Level definitions. waves: grunts (and armored enemies) per wave for a Party
-## of one, plus grunts_per_extra_player for each extra player (Party-size
-## scaling). A wave with armored enemies adds armored_per_extra_player for each
-## extra player, rounded down; a wave without any stays without.
-## breather: seconds of calm between waves. arena: playable size, centered on 0.
-## map (optional): a map file (see res://data/maps/outpost.gd) whose size
-## replaces arena, with Barriers, Areas, a start spot and spawn points.
+## Level definitions: each is a map file (format in res://data/maps/outpost.gd)
+## holding its Areas, Barriers, start spot, enemy groups with their Party-size
+## scaling, and Beacons.
 const LEVELS := {
 	# The full-length Level (ticket 27): explored, its enemies waiting in their
 	# Areas, ending with the Warden; won when every enemy is beaten. The default.

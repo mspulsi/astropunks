@@ -102,30 +102,28 @@ func test_armored_enemy_chases_and_hits_like_a_grunt() -> void:
 	check(sim.snapshot()["players"][0]["health"] < Tuning.ROLES["support_tank"]["max_health"], "and hurts the player")
 
 
-# --- waves ---------------------------------------------------------------------
+# --- groups ----------------------------------------------------------------------
 
-## The first wave spawns on the first step, so a one-wave Level shows a wave's make-up.
-func _first_wave(wave: Dictionary, party_size: int) -> Dictionary:
+## The enemies of one map group with its per-extra-player scaling, for a Party of party_size.
+func _group(enemies: Dictionary, per_extra: Dictionary, party_size: int) -> Dictionary:
 	var party := []
 	for i in party_size:
 		party.append({"id": i + 1, "role": "damager"})
-	var sim := Simulation.new(party, {"waves": [wave], "grunts_per_extra_player": 1,
-		"armored_per_extra_player": 0.5, "spawn_distance": 300.0})
-	sim.step()
+	var map := {"start": Vector2.ZERO, "areas": [{"name": "Field", "style": "open",
+			"points": [Vector2(-2000, -2000), Vector2(2000, -2000), Vector2(2000, 2000), Vector2(-2000, 2000)]}],
+		"groups": [{"area": "Field", "at": Vector2(1500, 0), "enemies": enemies, "per_extra_player": per_extra}]}
+	var sim := Simulation.new(party, {"map": map})
 	var count := {}
 	for e: Dictionary in sim.snapshot()["enemies"]:
 		count[e["kind"]] = count.get(e["kind"], 0) + 1
 	return count
 
 
-func test_a_wave_can_mix_in_armored_enemies() -> void:
-	check_eq(_first_wave({"grunts": 1, "armored": 2}, 1), {"grunt": 1, "armored": 2}, "grunts and armored enemies")
-	check_eq(_first_wave({"grunts": 2}, 1), {"grunt": 2}, "a wave without armored enemies has none")
+func test_a_group_can_mix_in_armored_enemies() -> void:
+	check_eq(_group({"grunt": 1, "armored": 2}, {}, 1), {"grunt": 1, "armored": 2}, "grunts and armored enemies")
 
 
 func test_armored_enemies_scale_with_party_size() -> void:
-	check_eq(_first_wave({"grunts": 1, "armored": 2}, 5), {"grunt": 1 + 4, "armored": 2 + 2},
-		"four extra players add two armored enemies")
-	check_eq(_first_wave({"grunts": 1, "armored": 2}, 2), {"grunt": 2, "armored": 2},
-		"half an armored enemy rounds down")
-	check_eq(_first_wave({"grunts": 2}, 5), {"grunt": 2 + 4}, "a wave without armored enemies still gets none")
+	var per := {"grunt": 1, "armored": 0.5}
+	check_eq(_group({"grunt": 1, "armored": 2}, per, 5), {"grunt": 1 + 4, "armored": 2 + 2}, "four extra players add two armored enemies")
+	check_eq(_group({"grunt": 1, "armored": 2}, per, 2), {"grunt": 2, "armored": 2}, "half an armored enemy rounds down")
