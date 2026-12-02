@@ -137,12 +137,12 @@ func test_start_sends_the_party_and_then_refuses_late_joiners() -> void:
 	var start := []
 	client.started.connect(func(me: int, party: Array, level: String): start.append([me, party, level]))
 	var party := [{"id": 1, "role": "damager"}, {"id": client.my_id(), "role": "damager"}]
-	host.start_level(party, "practice")
+	host.start_level(party, "reach")
 	check(await _until(func() -> bool: return not start.is_empty()), "client told to start")
 	if not start.is_empty():
 		check_eq(start[0][0], client.my_id(), "client learns its own id")
 		check_eq(start[0][1].size(), 2, "whole Party")
-		check_eq(start[0][2], "practice", "Level")
+		check_eq(start[0][2], "reach", "Level")
 
 	var late := _session()
 	var failed := [false]

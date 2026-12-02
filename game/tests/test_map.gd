@@ -275,3 +275,24 @@ func test_bodies_off_the_map_are_pulled_onto_the_ground() -> void:
 	check_eq(sim.snapshot()["enemies"].size(), 4, "the wave spawned")
 	for e: Dictionary in sim.snapshot()["enemies"]:
 		check(_in_l(e["position"], GRUNT_R), "grunt %d is on the ground (%s)" % [e["id"], e["position"]])
+
+
+func test_wardens_reach_is_one_connected_level_with_its_groups_and_beacons_in_place() -> void:
+	# Ticket 27: the full Level's hand-edited data stays sound.
+	var def: Dictionary = Tuning.LEVELS["reach"]
+	var map := Simulation.map_of(def)
+	var outlines: Array[PackedVector2Array] = []
+	var holes: Array[PackedVector2Array] = []
+	for area: Dictionary in map["areas"]:
+		var joined: Array = Simulation.join_ground(outlines, holes, PackedVector2Array(area["points"]))
+		outlines = joined[0]
+		holes = joined[1]
+	check_eq(outlines.size(), 1, "every Area connects into one piece of ground")
+	var sim := Simulation.new([{"id": 1, "role": "damager"}], def)
+	check_eq(_player(sim, 1)["area"], "Crash Site", "the Party starts at the Crash Site")
+	var snap := sim.snapshot()
+	check(snap["beacons"].size() >= 2, "at least two Beacons")
+	check(snap["enemies"].any(func(e: Dictionary) -> bool: return e.get("boss", false)), "the Warden is there")
+	for e: Dictionary in snap["enemies"]:
+		check(sim._area_at(e["position"]) != "", "enemy %d stands on the ground (%s)" % [e["id"], e["position"]])
+	check(sim._find_path(map["start"], Vector2(0, -2700)).size() > 0, "there is a way from the start to the Boss Arena")

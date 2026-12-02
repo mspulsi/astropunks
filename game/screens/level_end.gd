@@ -48,7 +48,7 @@ func build() -> void:
 		elif args.get("networked", false):
 			navigate.emit("lan_test", {"_replace_top": true})
 		else:
-			navigate.emit("level", {"role": args.get("role", "damager"), "level": args.get("level", "practice"), "_replace_top": true}))
+			navigate.emit("level", {"role": args.get("role", "damager"), "level": args.get("level", "reach"), "_replace_top": true}))
 	root.add_child(again)
 	var home := button("Back to Home", "Primary")
 	home.pressed.connect(func(): navigate.emit("home", {"_root": true}))

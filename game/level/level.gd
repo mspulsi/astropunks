@@ -8,7 +8,7 @@ extends Screen
 ## Wi-Fi timing still looks smooth.
 ##
 ## args: role (Tuning.ROLES key, default "damager"), level (Tuning.LEVELS key,
-## default "practice"). Networked: net ("host" | "client"), me (player id),
+## default "reach"). Networked: net ("host" | "client"), me (player id),
 ## party ([{id, role, position}], fixed for the whole Level).
 
 const Tuning := preload("res://sim/tuning.gd")
@@ -76,7 +76,7 @@ func build() -> void:
 	for p: Dictionary in _party:
 		if p["id"] == _me:
 			_role = p.get("role", _role)
-	_def = Tuning.LEVELS[args.get("level", "practice")]
+	_def = Tuning.LEVELS[args.get("level", Tuning.DEFAULT_LEVEL)]
 
 	_view = WorldView.new()
 	_view.me = _me
@@ -812,7 +812,7 @@ func _finish(result: Dictionary) -> void:
 	_close_net()
 	UI.set_landscape(false)
 	var end := result.duplicate()
-	end.merge({"party_size": _party.size(), "role": _role, "level": args.get("level", "practice"),
+	end.merge({"party_size": _party.size(), "role": _role, "level": args.get("level", Tuning.DEFAULT_LEVEL),
 		"via": args.get("via", ""), "was_host": _mode == "host",
 		"networked": _mode != "solo", "_replace_top": true}, true)
 	if _mode != "solo":

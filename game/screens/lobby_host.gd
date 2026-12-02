@@ -18,7 +18,7 @@ var _list: VBoxContainer
 var _count: Label
 var _status: Label
 var _start: Button
-var _level := "outpost"
+var _level := "reach"
 var _leaving_for_level := false
 var _tokens: Array = []  # current Bluetooth token first, then the previous one
 const TOKEN_SECONDS := 60.0

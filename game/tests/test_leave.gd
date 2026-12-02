@@ -79,7 +79,7 @@ func _started() -> Array:
 	b.join("127.0.0.1", port)
 	check(await _until(func() -> bool: return host.peers().size() == 2 and a.my_id() != 0 and b.my_id() != 0), "both joined")
 	var party := [{"id": 1, "role": "damager"}, {"id": a.my_id(), "role": "damager"}, {"id": b.my_id(), "role": "damager"}]
-	host.start_level(party, "practice")
+	host.start_level(party, "reach")
 	return [host, a, b, port, party]
 
 
@@ -114,7 +114,7 @@ func test_a_lost_player_can_rejoin_as_their_own_character_while_the_party_waits(
 	back.rejoin("127.0.0.1", s[3], b_id)
 	check(await _until(func() -> bool: return rejoined.size() == 1 and restarted.size() == 1), "rejoined")
 	check_eq(rejoined, [b_id], "the Host gets the same player back")
-	check_eq(restarted[0], [b_id, 3, "practice"], "the rejoined phone plays as that player in the same Level")
+	check_eq(restarted[0], [b_id, 3, "reach"], "the rejoined phone plays as that player in the same Level")
 	check(back.joined_mid_level(), "and knows it is joining mid-Level")
 	var inputs := []
 	host.input_received.connect(func(id: int, _input: Dictionary): inputs.append(id))
@@ -170,7 +170,7 @@ func test_a_player_who_reopens_the_app_gets_back_in_through_join_while_the_party
 	a.join("127.0.0.1", port)
 	check(await _until(func() -> bool: return host.peers().size() == 1 and a.my_id() != 0), "Alex joined")
 	var alex_id := a.my_id()
-	host.start_level([{"id": 1, "role": "damager", "name": "Sam"}, {"id": alex_id, "role": "healer_enhancer", "name": "Alex"}], "practice")
+	host.start_level([{"id": 1, "role": "damager", "name": "Sam"}, {"id": alex_id, "role": "healer_enhancer", "name": "Alex"}], "reach")
 	var lost := []
 	host.player_lost.connect(func(id: int): lost.append(id))
 	a.close()

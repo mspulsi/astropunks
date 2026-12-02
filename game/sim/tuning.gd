@@ -139,17 +139,17 @@ const BOSS := {
 ## map (optional): a map file (see res://data/maps/outpost.gd) whose size
 ## replaces arena, with Barriers, Areas, a start spot and spawn points.
 const LEVELS := {
-	# The first map Level: explored, its enemies waiting in their Areas
-	# (ticket 24); won when every enemy is beaten.
+	# The full-length Level (ticket 27): explored, its enemies waiting in their
+	# Areas, ending with the Warden; won when every enemy is beaten. The default.
+	"reach": {
+		"map": "res://data/maps/reach.gd",
+	},
+	# The first, short map Level (ticket 16), kept as a quick run.
 	"outpost": {
 		"map": "res://data/maps/outpost.gd",
 	},
-	"practice": {
-		"waves": [{"grunts": 3}, {"grunts": 5, "armored": 1}, {"grunts": 6, "armored": 2}],
-		"grunts_per_extra_player": 2,
-		"armored_per_extra_player": 0.5,
-		"breather": 6.0,
-		"spawn_distance": 520.0,
-		"arena": Vector2(2400, 1600),
-	},
+	# The waves practice arena was removed on 2026-11-29 at the user's request.
 }
+
+## The Level played when none is chosen.
+const DEFAULT_LEVEL := "reach"

@@ -82,7 +82,7 @@ func test_a_wrong_code_finds_nothing() -> void:
 func test_a_host_that_has_started_no_longer_answers() -> void:
 	var h := await _hosting("K7QM")
 	var host: NetSession = h[0]
-	host.start_level([{"id": 1, "role": "damager"}], "practice")
+	host.start_level([{"id": 1, "role": "damager"}], "reach")
 	var finder := _session()
 	var found: Dictionary = await finder.find_host("K7QM", h[2], 0.8)
 	check(found.is_empty(), "a started Level cannot be joined")
