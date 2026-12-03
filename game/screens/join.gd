@@ -127,7 +127,7 @@ func _process(_delta: float) -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
 		var go := Button.new()
-		go.text = "Join"
+		go.text = "JOIN"
 		go.custom_minimum_size = Vector2(96, 44)
 		go.pressed.connect(func():
 			_code.text = code

@@ -38,11 +38,12 @@ func build() -> void:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", 6)
 	columns.add_child(left)
-	var code_label := label("Join code", true)
+	var code_label := caption("Join code")
 	code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	left.add_child(code_label)
 	var code := label(_code, false, 64 if is_wide() else 48)
 	code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	code.add_theme_font_override("font", UI.mono(true, 6))
 	code.add_theme_color_override("font_color", UI.ACCENT)
 	left.add_child(code)
 	var hint := label("Friends on the same Wi-Fi tap Join a game and type this code.", true, 14)
@@ -54,9 +55,9 @@ func build() -> void:
 	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 8)
 	columns.add_child(right)
-	right.add_child(label("Your Role", true, 14))
+	right.add_child(caption("Your Role"))
 	right.add_child(role_picker(func(role: String): Net.set_role(role)))
-	right.add_child(label("Level", true, 14))
+	right.add_child(caption("Level"))
 	right.add_child(level_picker(func(level: String): _level = level, _level))
 	_count = label("", true)
 	right.add_child(_count)

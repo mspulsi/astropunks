@@ -20,13 +20,13 @@ func build() -> void:
 	_list = scroll_list(root)
 	var connecting := label("Connecting…", true)
 	_list.add_child(connecting)
-	root.add_child(label("Your Role (duplicates are fine)", true, 14))
+	root.add_child(caption("Your Role · duplicates are fine"))
 	root.add_child(role_picker(func(role: String): Net.set_role(role)))
 	_ready_button = button("I'm ready", "Primary")
 	_ready_button.toggle_mode = true
 	_ready_button.toggled.connect(func(on: bool):
 		Net.set_ready(on)
-		_ready_button.text = "Ready! Waiting for the Host…" if on else "I'm ready")
+		_ready_button.text = ("Ready! Waiting for the Host…" if on else "I'm ready").to_upper())
 	root.add_child(_ready_button)
 	var leave := button("Leave")
 	leave.pressed.connect(func(): back.emit())

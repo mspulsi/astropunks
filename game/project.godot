@@ -10,10 +10,13 @@ config_version=5
 
 [application]
 
-config/name="Co-op Game"
+config/name="Space Raiders"
 run/main_scene="res://main.tscn"
-config/icon="res://icon.svg"
+config/icon="res://art/icon.png"
 config/features=PackedStringArray("4.7", "Mobile")
+boot_splash/bg_color=Color(0.0941, 0.1412, 0.2314, 1)
+boot_splash/image="res://art/launch.png"
+boot_splash/fullsize=true
 
 [autoload]
 

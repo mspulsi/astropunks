@@ -39,8 +39,8 @@ func build() -> void:
 
 func _refresh() -> void:
 	_name.visible = _creating
-	_submit.text = "Create account" if _creating else "Sign in"
-	_toggle.text = "I already have an account" if _creating else "Create account"
+	_submit.text = ("Create account" if _creating else "Sign in").to_upper()
+	_toggle.text = ("I already have an account" if _creating else "Create account").to_upper()
 	_error.text = ""
 
 
@@ -65,6 +65,6 @@ func _set_busy(busy: bool) -> void:
 	_submit.disabled = busy
 	_toggle.disabled = busy
 	if busy:
-		_submit.text = "Creating account…" if _creating else "Signing in…"
+		_submit.text = ("Creating account…" if _creating else "Signing in…").to_upper()
 	else:
-		_submit.text = "Create account" if _creating else "Sign in"
+		_submit.text = ("Create account" if _creating else "Sign in").to_upper()

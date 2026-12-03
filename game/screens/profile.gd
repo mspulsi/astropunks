@@ -11,7 +11,7 @@ var _confirming := false
 
 func build() -> void:
 	var root := page("Profile")
-	root.add_child(label("Display name", true, 14))
+	root.add_child(caption("Display name"))
 	_name = LineEdit.new()
 	_name.text = Store.profile.get("display_name", "")
 	_name.max_length = 32
@@ -55,7 +55,7 @@ func _on_sign_out() -> void:
 func _on_delete() -> void:
 	if not _confirming:
 		_confirming = true
-		_delete.text = "Tap again to delete everything"
+		_delete.text = ("Tap again to delete everything").to_upper()
 		return
 	_set_busy(true)
 	var err: String = await Store.delete_account()
@@ -64,7 +64,7 @@ func _on_delete() -> void:
 	if err != "":
 		_set_busy(false)
 		_confirming = false
-		_delete.text = "Delete account"
+		_delete.text = ("Delete account").to_upper()
 		_error.text = err
 		return
 	navigate.emit("sign_in", {"_root": true})

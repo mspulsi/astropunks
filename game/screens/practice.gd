@@ -15,13 +15,13 @@ var _about: Label
 func build() -> void:
 	var root := page("Practice")
 	root.add_child(label("Play a Level alone to try a Role.", true))
-	root.add_child(label("Role", true, 14))
+	root.add_child(caption("Role"))
 	_about = label("", true, 15)
 	root.add_child(role_picker(func(role: String):
 		_role = role
 		_about.text = ABOUT[role]))
 	root.add_child(_about)
-	root.add_child(label("Level", true, 14))
+	root.add_child(caption("Level"))
 	root.add_child(level_picker(func(level: String): _level = level, _level))
 	root.add_child(spacer())
 	var start := button("Start", "Primary")

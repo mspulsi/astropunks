@@ -13,6 +13,7 @@ const SCREENS := {
 	"profile": preload("res://screens/profile.gd"),
 	"lobby_host": preload("res://screens/lobby_host.gd"),
 	"ble_test": preload("res://screens/ble_test.gd"),
+	"developer": preload("res://screens/developer.gd"),
 	"join": preload("res://screens/join.gd"),
 	"lobby_player": preload("res://screens/lobby_player.gd"),
 	"level": preload("res://level/level.gd"),
@@ -144,7 +145,7 @@ func _smoke() -> void:
 	var plan := [
 		["splash", {}], ["sign_in", {}], ["home", {}], ["loadouts", {}],
 		["loadout_edit", {"id": first_id}], ["history", {}], ["profile", {}],
-		["lobby_host", {}], ["join", {}], ["ble_test", {}],
+		["lobby_host", {}], ["join", {}], ["ble_test", {}], ["developer", {}],
 		["lobby_player", {}], ["lan_test", {}], ["practice", {}], ["level", {"role": "support_tank"}], ["level", {"role": "damager", "level": "outpost"}],
 		["level_end", {"outcome": "won", "time": 812.0, "areas": 12, "areas_cleared": 12, "kills": 54}],
 		["home", {}],

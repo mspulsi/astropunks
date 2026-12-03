@@ -28,6 +28,6 @@ func _rebuild() -> void:
 		row.add_child(info)
 		var id: int = r["id"]
 		var del := Button.new()
-		del.text = "Delete"
+		del.text = "DELETE"
 		del.pressed.connect(func(): Store.delete_result(id))
 		row.add_child(del)

@@ -24,9 +24,9 @@ func build() -> void:
 	_name.text = l["name"]
 	_name.max_length = 32
 	_name.custom_minimum_size.y = 48
-	root.add_child(label("Name", true, 14))
+	root.add_child(caption("Name"))
 	root.add_child(_name)
-	root.add_child(label("Role", true, 14))
+	root.add_child(caption("Role"))
 	_role = OptionButton.new()
 	_role.custom_minimum_size.y = 48
 	for r in Store.ROLES:
@@ -34,7 +34,7 @@ func build() -> void:
 	_role.select(l["role"])
 	root.add_child(_role)
 
-	root.add_child(label("Cosmetics (only ones you own can be equipped)", true, 14))
+	root.add_child(caption("Cosmetics · only ones you own"))
 	for slot in SLOT_NAMES:
 		var row := HBoxContainer.new()
 		var title := label(SLOT_NAMES[slot], false, 16, false)
@@ -93,7 +93,7 @@ func _on_save() -> void:
 func _on_delete() -> void:
 	if not _confirming:
 		_confirming = true
-		_delete.text = "Tap again to delete"
+		_delete.text = ("Tap again to delete").to_upper()
 		return
 	_busy(true)
 	var err: String = await Store.delete_loadout(_id)

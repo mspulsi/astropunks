@@ -25,7 +25,7 @@ var _leaving_for_level := false
 func build() -> void:
 	var root := page("LAN test")
 	root.add_child(label("Play a Level together on the same Wi-Fi. One phone (or the Mac) hosts; the others join with the Host's address.", true, 15))
-	root.add_child(label("Host address", true, 14))
+	root.add_child(caption("Host address"))
 	_address = LineEdit.new()
 	_address.text = args.get("address", _saved_address())
 	_address.placeholder_text = "192.168.1.20"
@@ -43,10 +43,10 @@ func build() -> void:
 	_join_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_join_btn.pressed.connect(_join)
 	row.add_child(_join_btn)
-	root.add_child(label("Your Role", true, 14))
+	root.add_child(caption("Your Role"))
 	root.add_child(role_picker(_on_role_picked, args.get("role", "")))
 	_level = args.get("level", "reach")
-	root.add_child(label("Level (the Host's choice is played)", true, 14))
+	root.add_child(caption("Level (the Host's choice is played)"))
 	root.add_child(level_picker(func(level: String): _level = level, _level))
 	_status = label("", true, 15)
 	root.add_child(_status)

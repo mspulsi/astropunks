@@ -62,12 +62,12 @@ func _rebuild() -> void:
 			row.add_child(label("active", true, 14, false))
 		else:
 			var use := Button.new()
-			use.text = "Use"
+			use.text = "USE"
 			use.pressed.connect(func():
 				use.disabled = true
 				_show_error(await Store.set_active(id)))
 			row.add_child(use)
 		var edit := Button.new()
-		edit.text = "Edit"
+		edit.text = "EDIT"
 		edit.pressed.connect(func(): navigate.emit("loadout_edit", {"id": id}))
 		row.add_child(edit)

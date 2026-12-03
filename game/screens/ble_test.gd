@@ -28,7 +28,7 @@ func build() -> void:
 	root.add_child(_state)
 	_status = label("", true, 14)
 	root.add_child(_status)
-	root.add_child(label("Name to advertise", true, 14))
+	root.add_child(caption("Name to advertise"))
 	_name = LineEdit.new()
 	_name.text = "CG TEST %06d" % (randi() % 1000000)
 	root.add_child(_name)
