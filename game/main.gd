@@ -12,13 +12,10 @@ const SCREENS := {
 	"history": preload("res://screens/history.gd"),
 	"profile": preload("res://screens/profile.gd"),
 	"lobby_host": preload("res://screens/lobby_host.gd"),
-	"ble_test": preload("res://screens/ble_test.gd"),
-	"developer": preload("res://screens/developer.gd"),
 	"join": preload("res://screens/join.gd"),
 	"lobby_player": preload("res://screens/lobby_player.gd"),
 	"level": preload("res://level/level.gd"),
 	"level_end": preload("res://screens/level_end.gd"),
-	"lan_test": preload("res://screens/lan_test.gd"),
 	"practice": preload("res://screens/practice.gd"),
 }
 
@@ -42,29 +39,7 @@ func _ready() -> void:
 		if arg.begins_with("--screen="):
 			_open_for_capture(arg.trim_prefix("--screen="), "--demo" in user_args)
 			return
-	if "--host" in user_args or Array(user_args).any(func(a: String) -> bool: return a.begins_with("--join=")):
-		_open_lan_test(user_args)
-		return
 	_go("splash")
-
-
-## Developer aid for two instances on one computer (ticket 08):
-##   -- --host [--autostart] [--demo]      host the LAN test game
-##   -- --join=127.0.0.1 [--demo]          join it
-## Either takes --role=<damager|support_tank|healer_enhancer>; the Host also --level=<practice|outpost>.
-## --autostart starts the Level as soon as someone joins; --demo lets bots play.
-func _open_lan_test(user_args: PackedStringArray) -> void:
-	Store.use_sample_data()
-	var args := {"demo": "--demo" in user_args, "autostart": "--autostart" in user_args, "auto": "host"}
-	for arg in user_args:
-		if arg.begins_with("--join="):
-			args.merge({"auto": "join", "address": arg.trim_prefix("--join=")}, true)
-		elif arg.begins_with("--role="):
-			args["role"] = arg.trim_prefix("--role=")
-		elif arg.begins_with("--level="):
-			args["level"] = arg.trim_prefix("--level=")
-	_go("home", {"_root": true})
-	_go("lan_test", args)
 
 
 ## Developer aid for screenshots and recordings: opens one screen directly with
@@ -145,8 +120,8 @@ func _smoke() -> void:
 	var plan := [
 		["splash", {}], ["sign_in", {}], ["home", {}], ["loadouts", {}],
 		["loadout_edit", {"id": first_id}], ["history", {}], ["profile", {}],
-		["lobby_host", {}], ["join", {}], ["ble_test", {}], ["developer", {}],
-		["lobby_player", {}], ["lan_test", {}], ["practice", {}], ["level", {"role": "support_tank"}], ["level", {"role": "damager", "level": "outpost"}],
+		["lobby_host", {}], ["join", {}],
+		["lobby_player", {}], ["practice", {}], ["level", {"role": "support_tank"}], ["level", {"role": "damager", "level": "outpost"}],
 		["level_end", {"outcome": "won", "time": 812.0, "areas": 12, "areas_cleared": 12, "kills": 54}],
 		["home", {}],
 	]

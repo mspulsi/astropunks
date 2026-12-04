@@ -69,7 +69,7 @@ static func set_landscape(landscape: bool) -> void:
 ## The app's name (tentative, 2026-12-02) and its wordmark: bold, widely
 ## spaced capitals in white with a cyan glow and a blue drop, to sit on the
 ## dark blue space backdrop.
-const APP_NAME := "SPACE RAIDERS"
+const APP_NAME := "ASTROPUNKS"
 const GLOW := Color("5ee7ff")
 const DROP := Color("2f6bff")
 

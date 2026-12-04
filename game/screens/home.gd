@@ -1,9 +1,8 @@
 extends Screen
-## S3. Home (restyled 2026-12-02): the Space Raiders wordmark and a greeting
+## S3. Home (restyled 2026-12-02): the Astropunks wordmark and a greeting
 ## over the space backdrop, then a projected panel with big Host and Join
 ## actions, Practice below, and the player's own data (Loadouts, Level
 ## history, Profile) as a row at the bottom.
-## Debug tools sit behind a small Developer link in debug builds.
 
 const HOME_HEADER_HEIGHT := 250.0  # taller than other screens' header: the wordmark and greeting
 
@@ -59,15 +58,6 @@ func build() -> void:
 		var b := _big(item[0], "Ghost", 56, 13, func(): navigate.emit(item[1], {}))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(b)
-	if OS.is_debug_build():
-		var dev := Button.new()
-		dev.text = "Developer ›"
-		dev.flat = true
-		dev.add_theme_font_size_override("font_size", 14)
-		dev.add_theme_color_override("font_color", UI.MUTED)
-		dev.pressed.connect(func(): navigate.emit("developer", {}))
-		col.add_child(dev)
-
 
 func _big(text: String, variation: String, height: float, font_size: int, on_press: Callable) -> Button:
 	var b := button(text, variation)

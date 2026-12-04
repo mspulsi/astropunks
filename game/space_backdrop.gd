@@ -1,6 +1,6 @@
 class_name SpaceBackdrop
 extends Control
-## The Space Raiders backdrop behind every menu screen (restyled 2026-12-02 from
+## The Astropunks backdrop behind every menu screen (restyled 2026-12-02 from
 ## the user's reference): a soft slate-blue sky that fades down to a dark
 ## grey-blue, with sparse pixel stars (dots, small crosses and a few
 ## four-point sparkles) in white, pale cyan, warm gold and dim slate, thinning

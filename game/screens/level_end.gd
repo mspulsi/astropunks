@@ -45,7 +45,7 @@ func build() -> void:
 			# Back to a Lobby: the Host opens a new game, others join again.
 			navigate.emit("lobby_host" if args.get("was_host", false) else "join", {"_replace_top": true})
 		elif args.get("networked", false):
-			navigate.emit("lan_test", {"_replace_top": true})
+			navigate.emit("home", {"_root": true})
 		else:
 			navigate.emit("level", {"role": args.get("role", "damager"), "level": args.get("level", "reach"), "_replace_top": true}))
 	root.add_child(again)

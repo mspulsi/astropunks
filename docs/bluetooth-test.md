@@ -16,5 +16,5 @@ Manual checks for finding games nearby over Bluetooth. Automated tests cover the
 
 ## Bluetooth off or denied
 - [ ] Bluetooth off on Phone B: Join says "Bluetooth is off, so games nearby won't show. You can still type the code." Typing the code joins.
-- [ ] Bluetooth denied for Co-op Game (Settings > Co-op Game > Bluetooth off): Join says Bluetooth isn't allowed, and typing the code joins.
+- [ ] Bluetooth denied for Astropunks (Settings > Astropunks > Bluetooth off): Join says Bluetooth isn't allowed, and typing the code joins.
 - [ ] First use on a fresh install: iOS asks for Bluetooth only on the first Host or Join, never at launch.
