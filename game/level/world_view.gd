@@ -29,10 +29,11 @@ const SPARK_LIFE := 0.12
 const AIM_GUIDE_LENGTH := 130.0
 const ARMOR_STEEL := Color("c9d3de")
 ## Enemy attacks (ticket 29): the body flashing brighter while winding up,
-## acid-yellow globs, and lobs with a red landing marker that fills as they fall.
+## acid-yellow globs, and armored enemies' missiles that explode where they end.
 const WINDUP_GLOW := Color("fff1b0")
 const GLOB := Color("d4f046")
-const LOB_SHOT := Color("ff9a3c")
+const SHELL := Color("ff9a3c")  # the armored enemy's missile glow and its blast
+const MISSILE_BODY := Color("e9eef6")
 const DANGER := Color("ff4d4d")
 ## The boss (ticket 18): a big plum construct; its charge line and slam circle are red.
 const WARDEN_BODY := Color("7d3a72")
@@ -333,7 +334,7 @@ func _draw() -> void:
 			"player_hit":
 				draw_circle(e["at"], 6.0 + 12.0 * t, Color(DANGER, 0.8 * (1.0 - t)))
 			"splash":
-				draw_circle(e["at"], e["radius"] * (0.5 + 0.5 * t), Color(LOB_SHOT, 0.45 * (1.0 - t)))
+				draw_circle(e["at"], e["radius"] * (0.5 + 0.5 * t), Color(SHELL, 0.45 * (1.0 - t)))
 				draw_arc(e["at"], e["radius"], 0, TAU, 32, Color(DANGER, 1.0 - t), 3.0)
 			"fizzle":
 				draw_circle(e["at"], 4.0 + 6.0 * t, Color(GLOB, 0.6 * (1.0 - t)))
@@ -732,9 +733,9 @@ func _alert_mark(pos: Vector2, radius: float, left: float) -> void:
 	draw_circle(top + Vector2(0, 12.5 * pop), 2.2, Color.WHITE)
 
 
-## A glob: an acid-yellow blob with a short trail. A lob: a shadow sliding
-## along the ground, the shot arcing above it, and its landing spot marked
-## with a red circle that fills as it falls.
+## A glob: an acid-yellow blob. A missile (the armored enemy's): a slim pale
+## dart with a glowing tip, an orange core and a fading energy trail. The boss's slam: a red circle that
+## fills before it lands.
 func _projectile(q: Dictionary) -> void:
 	var pos: Vector2 = q["position"]
 	if q["kind"] == "slam":
@@ -745,17 +746,22 @@ func _projectile(q: Dictionary) -> void:
 		draw_arc(q["to"], splash, 0, TAU, 48, Color(DANGER, 0.95), 3.5)
 		draw_circle(q["to"], splash * t, Color(DANGER, 0.25))
 		return
-	if q["kind"] == "lob":
-		var t: float = q.get("progress", 0.0)
-		var to: Vector2 = q["to"]
-		var splash: float = q.get("splash", 50.0)
-		draw_circle(to, splash, Color(DANGER, 0.12 + 0.18 * t))
-		draw_arc(to, splash, 0, TAU, 32, Color(DANGER, 0.9), 2.5)
-		draw_arc(to, splash * t, 0, TAU, 32, Color(DANGER, 0.6), 2.0)
-		draw_circle(pos, 9.0, Color(0, 0, 0, 0.25))
-		var lifted := pos + Vector2(0, -sin(PI * t) * 70.0)
-		draw_circle(lifted, 10.0, LOB_SHOT)
-		draw_arc(lifted, 10.0, 0, TAU, 16, BODY_EDGE, 2.0)
+	if q["kind"] == "missile":
+		# A slim pale dart with a sharp point, an orange core and a tapering energy trail.
+		var dir: Vector2 = q.get("heading", Vector2.RIGHT)
+		var side := dir.orthogonal()
+		var nose := pos + dir * 20.0
+		var tail := pos - dir * 12.0
+		var pulse := 0.85 + 0.15 * sin(Time.get_ticks_msec() / 60.0 + float(q["id"]))
+		draw_polygon(PackedVector2Array([tail + side * 4.5, tail - dir * 52.0, tail - side * 4.5]),
+			PackedColorArray([Color(SHELL, 0.85 * pulse), Color(SHELL, 0.0), Color(SHELL, 0.85 * pulse)]))
+		draw_polygon(PackedVector2Array([tail + side * 2.0, tail - dir * 22.0, tail - side * 2.0]),
+			PackedColorArray([Color(1, 0.95, 0.85, pulse), Color(1, 0.95, 0.85, 0.0), Color(1, 0.95, 0.85, pulse)]))
+		var body := PackedVector2Array([nose, pos + dir * 2.0 + side * 5.5, tail + side * 4.0, tail - side * 4.0, pos + dir * 2.0 - side * 5.5])
+		draw_colored_polygon(body, MISSILE_BODY)
+		body.append(body[0])
+		draw_polyline(body, BODY_EDGE, 1.5)
+		draw_line(tail + dir * 3.0, pos + dir * 10.0, SHELL, 2.5)
 		return
 	draw_circle(pos, 8.0, GLOB)
 	draw_arc(pos, 8.0, 0, TAU, 16, Color(GLOB.darkened(0.5), 0.9), 2.0)

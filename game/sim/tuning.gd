@@ -86,9 +86,10 @@ const REVIVE := {"range": 70.0, "time": 3.0, "health_fraction": 0.4, "bleed_out"
 ## it can fire again interval seconds after that.
 ##   "spit": a glob flying straight at speed toward where the target is, ending
 ##           after reach + 40 units, at Solid Barriers or the map's edge, or on a hit.
-##   "lob":  a shot arcing over everything for flight seconds to where the target
-##           stood (no farther than reach), hurting every standing player within
-##           splash of that spot.
+##   "missile": a big shell flying straight at speed toward where the target is
+##           when it fires. It explodes when it touches a standing player, at a
+##           Solid Barrier or the map's edge, or after reach units, hurting every
+##           standing player within splash of the blast.
 ## First numbers, not yet playtested.
 ## sight (ticket 24): how far a waiting enemy on a map notices a player (no
 ## rock, map edge or plants in the way); an awake one keeps seeing players out
@@ -97,12 +98,18 @@ const ENEMIES := {
 	"grunt": {"max_health": 100.0, "speed": 120.0, "radius": 14.0, "sight": 240.0,
 		"attack": {"kind": "spit", "reach": 160.0, "keep_distance": 100.0, "windup": 0.45, "interval": 1.6,
 			"speed": 320.0, "projectile_radius": 8.0, "damage": 10.0}},
-	# First numbers (ticket 13), not yet playtested. Slower, bigger and
-	# harder-hitting than a grunt; about 25 blasts to kill with its armor on, 5 with it broken.
-	"armored": {"max_health": 300.0, "speed": 90.0, "radius": 20.0, "sight": 270.0,
+	# First numbers (ticket 13). Slower, bigger and harder-hitting than a
+	# grunt; about 25 blasts to kill with its armor on, 5 with it broken.
+	# Playtest (2026-12-04): its lob (one shell arcing to where you stood,
+	# every 2.6 s) was too easy to dodge, and you could walk right up to it,
+	# so it fires a missile instead, more often, and it moves faster (was 90).
+	# Leading the target (aiming where you're heading) was tried and dropped
+	# the same day: the user preferred it aiming where you are, firing faster
+	# (every 1.5 s instead of 2.0).
+	"armored": {"max_health": 300.0, "speed": 110.0, "radius": 20.0, "sight": 270.0,
 		"armor": {"damage_taken": 0.2, "break": 4.0},
-		"attack": {"kind": "lob", "reach": 300.0, "keep_distance": 180.0, "windup": 0.6, "interval": 2.6,
-			"flight": 0.9, "splash": 55.0, "damage": 20.0}},
+		"attack": {"kind": "missile", "reach": 300.0, "keep_distance": 180.0, "windup": 0.6, "interval": 1.5,
+			"speed": 260.0, "projectile_radius": 14.0, "splash": 45.0, "damage": 20.0}},
 	# The boss (ticket 18); its attacks are in BOSS below. Health grows by
 	# health_per_extra_player of the base for each extra player.
 	"warden": {"max_health": 2400.0, "health_per_extra_player": 0.6, "speed": 70.0, "radius": 44.0, "sight": 420.0, "boss": true,

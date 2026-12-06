@@ -30,8 +30,8 @@ extends RefCounted
 ##              health, max_health, downed, ability_cooldown,
 ##              buffed (standing in a heal zone), bleed_left (seconds, 0 unless
 ##              Downed), revive_progress (0..1), out (bled out: Downed for good)}]
-##   projectiles: [{id, kind: "glob" | "lob" | "slam", position, to (lob, slam: landing spot),
-##                  progress (lob, slam: 0..1 of its flight or windup), splash (lob, slam)}]
+##   projectiles: [{id, kind: "glob" | "missile" | "slam", position, heading (missile),
+##                  to (slam: landing spot), progress (slam: 0..1 of its windup), splash (slam)}]
 ##   enemies: [{id, kind, position, health, max_health, stunned, winding (about to fire),
 ##              awake (false while waiting in its Area),
 ##              boss, phase, telegraph ({} or {type: "line", from, to, width}: a charge coming),
@@ -307,8 +307,10 @@ func snapshot() -> Dictionary:
 	var projectiles := []
 	for q in _projectiles:
 		var shown := {"id": q["id"], "kind": q["kind"], "position": q["position"]}
-		if q["kind"] in ["lob", "slam"]:
+		if q["kind"] == "slam":
 			shown.merge({"to": q["to"], "progress": 1.0 - q["time_left"] / q["flight"], "splash": q["splash"]})
+		elif q["kind"] == "missile":
+			shown["heading"] = (q["velocity"] as Vector2).normalized()
 		projectiles.append(shown)
 	var level := {
 		"phase": _phase, "outcome": _outcome, "time": _tick * DT,
@@ -891,22 +893,23 @@ func _enemy_fire(e: EnemyState, target: PlayerState) -> void:
 		"spit":
 			q.merge({"position": e.position + dir * e.radius, "velocity": dir * a["speed"],
 				"radius": a["projectile_radius"], "range_left": a["reach"] + 40.0})
-		"lob":
-			var to := e.position + (target.position - e.position).limit_length(a["reach"])
-			q.merge({"kind": "lob", "from": e.position, "to": to, "position": e.position,
-				"flight": a["flight"], "time_left": a["flight"], "splash": a["splash"]}, true)
+		"missile":
+			q.merge({"kind": "missile", "position": e.position + dir * e.radius, "velocity": dir * a["speed"],
+				"radius": a["projectile_radius"], "range_left": a["reach"], "splash": a["splash"]}, true)
 	_projectiles.append(q)
 	_events.append({"type": "enemy_fire", "enemy": e.id, "kind": q["kind"], "from": e.position,
 		"to": q.get("to", q["position"] + dir * q.get("range_left", 0.0))})
 
 
-## Globs fly straight, hit the first standing player they touch, and end at
-## Solid Barriers, the map's edge or the end of their reach (passing over Gap,
-## Cover and Downed players). Lobs fly over everything and splash where they land.
+## Globs and missiles fly straight, hit the first standing player they touch,
+## and end at Solid Barriers, the map's edge or the end of their reach (passing
+## over Gap, Cover and Downed players). A missile explodes wherever it ends,
+## hurting every standing player within its splash. The boss's slam fills its
+## circle, then lands.
 func _update_projectiles() -> void:
 	var done: Array[Dictionary] = []
 	for q in _projectiles:
-		if q["kind"] in ["lob", "slam"]:
+		if q["kind"] == "slam":
 			q["time_left"] = _tick_down(q["time_left"])
 			var t: float = 1.0 - q["time_left"] / q["flight"]
 			q["position"] = (q["from"] as Vector2).lerp(q["to"], t)
@@ -933,20 +936,37 @@ func _update_projectiles() -> void:
 				hit = p
 				hit_at = from.distance_to(c)
 		if hit != null and hit_at <= wall:
-			_hurt_player(hit, q["damage"])
-			_events.append({"type": "player_hit", "player": hit.id, "position": from + step.normalized() * hit_at})
+			if q.has("splash"):
+				_explode(q, from + step.normalized() * hit_at)
+			else:
+				_hurt_player(hit, q["damage"])
+				_events.append({"type": "player_hit", "player": hit.id, "position": from + step.normalized() * hit_at})
 			done.append(q)
 		elif wall != INF:
-			_events.append({"type": "fizzle", "position": from + step.normalized() * wall})
+			if q.has("splash"):
+				_explode(q, from + step.normalized() * wall)
+			else:
+				_events.append({"type": "fizzle", "position": from + step.normalized() * wall})
 			done.append(q)
 		else:
 			q["position"] = to
 			q["range_left"] -= travel
 			if q["range_left"] <= _EPSILON:
-				_events.append({"type": "fizzle", "position": to})
+				if q.has("splash"):
+					_explode(q, to)
+				else:
+					_events.append({"type": "fizzle", "position": to})
 				done.append(q)
 	for q in done:
 		_projectiles.erase(q)
+
+
+## A missile's blast: hurts every standing player within its splash of at.
+func _explode(q: Dictionary, at: Vector2) -> void:
+	for p in _players:
+		if not p.is_downed() and p.position.distance_to(at) <= q["splash"] + Tuning.PLAYER_RADIUS:
+			_hurt_player(p, q["damage"])
+	_events.append({"type": "splash", "position": at, "radius": q["splash"]})
 
 
 func _hurt_player(p: PlayerState, amount: float) -> void:

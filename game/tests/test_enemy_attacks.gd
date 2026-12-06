@@ -5,7 +5,7 @@ extends "res://tests/case.gd"
 const Tuning := preload("res://sim/tuning.gd")
 
 const SPIT: Dictionary = Tuning.ENEMIES["grunt"]["attack"]
-const LOB: Dictionary = Tuning.ENEMIES["armored"]["attack"]
+const MISSILE: Dictionary = Tuning.ENEMIES["armored"]["attack"]
 const TANK_MAX: float = Tuning.ROLES["support_tank"]["max_health"]
 
 
@@ -162,33 +162,84 @@ func test_a_stun_during_the_wind_up_cancels_the_shot() -> void:
 	check(sim.snapshot()["projectiles"].is_empty(), "no shot while stunned")
 
 
-# --- armored: a lob with a splash -------------------------------------------------------
+# --- armored: a missile that explodes --------------------------------------------------
 
-func test_an_armored_enemy_lobs_a_shot_that_lands_where_its_target_stood() -> void:
-	var sim := Simulation.new([{"id": 1, "role": "support_tank", "position": Vector2(0, 0)},
-		{"id": 2, "role": "damager", "position": Vector2(30, 10)}])
+## Steps until the first "splash" (a missile exploding) and returns it.
+func _until_splash(sim: Simulation, seconds := 3.0) -> Dictionary:
+	for i in roundi(seconds * Simulation.TICK_RATE):
+		sim.step()
+		var f := _events(sim, "splash")
+		if not f.is_empty():
+			return f[0]
+	return {}
+
+
+func test_an_armored_enemy_fires_a_missile_at_a_player_who_stands_still() -> void:
+	var sim := Simulation.new([{"id": 1, "role": "support_tank"}])
 	sim.spawn_enemy("armored", Vector2(250, 0))
 	check(_until_fired(sim), "it fires")
-	var lob: Dictionary = sim.snapshot()["projectiles"][0]
-	check_eq(lob["kind"], "lob", "a lob")
-	check((lob["to"] as Vector2).distance_to(Vector2(30, 10)) < 1.0, "aimed at where the nearest player stood (%s)" % lob["to"])
-	sim.set_input(1, {"move": Vector2.UP})  # player 1 runs; player 2 stays
-	var splashed := false
-	for i in roundi((LOB["flight"] + 0.3) * Simulation.TICK_RATE):
-		sim.step()
-		splashed = splashed or not _events(sim, "splash").is_empty()
-		if i == roundi(LOB["flight"] * 0.5 * Simulation.TICK_RATE):
-			check(_player(sim, 2)["health"] == Tuning.ROLES["damager"]["max_health"], "no damage while it is in the air")
-	check(splashed, "it lands with a splash")
-	check_eq(_player(sim, 2)["health"], Tuning.ROLES["damager"]["max_health"] - LOB["damage"], "the player who stayed is hit")
-	check_eq(_player(sim, 1)["health"], TANK_MAX, "the one who ran is not")
+	check_eq(sim.snapshot()["projectiles"][0]["kind"], "missile", "a missile")
+	check(not _until_splash(sim).is_empty(), "it explodes")
+	check_eq(_player(sim, 1)["health"], TANK_MAX - MISSILE["damage"], "hit once for the missile's damage")
 
 
-func test_a_lob_arcs_over_barriers_to_its_spot() -> void:
-	var map := {"areas": [{"name": "Field", "style": "open", "points": [Vector2(-1000, -1000), Vector2(1000, -1000), Vector2(1000, 1000), Vector2(-1000, 1000)]}],
-		"barriers": [{"kind": "gap", "points": [Vector2(100, -300), Vector2(140, -300), Vector2(140, 300), Vector2(100, 300)]}]}
-	var sim := Simulation.new([{"id": 1, "role": "support_tank"}], {"map": map})
+func test_a_missile_flies_at_where_the_player_was_when_it_fired() -> void:
+	var sim := Simulation.new([{"id": 1, "role": "support_tank", "position": Vector2(0, -120)}])
+	sim.spawn_enemy("armored", Vector2(180, 0))
+	sim.set_input(1, {"move": Vector2.DOWN})
+	_until_fired(sim)
+	var fired: Dictionary = _events(sim, "enemy_fire")[0]
+	var stood: Vector2 = _player(sim, 1)["position"]
+	var heading: Vector2 = sim.snapshot()["projectiles"][0]["heading"]
+	check(absf(heading.angle_to((stood - (fired["from"] as Vector2)).normalized())) < 0.05,
+		"aimed at where the player was (heading %s)" % heading)
+
+
+func test_a_player_who_turns_back_dodges_the_missile() -> void:
+	var sim := Simulation.new([{"id": 1, "role": "support_tank"}])
+	sim.spawn_enemy("armored", Vector2(250, 0))
+	sim.set_input(1, {"move": Vector2.DOWN})
+	_until_fired(sim)
+	sim.set_input(1, {"move": Vector2.UP})
+	var blast := _until_splash(sim)
+	check(not blast.is_empty(), "it flies on and explodes")
+	check_eq(_player(sim, 1)["health"], TANK_MAX, "missed")
+
+
+func test_a_missile_explodes_at_the_end_of_its_reach() -> void:
+	var sim := Simulation.new([{"id": 1, "role": "support_tank"}])
 	sim.spawn_enemy("armored", Vector2(250, 0))
 	_until_fired(sim)
-	_run(sim, LOB["flight"] + 0.2)
-	check_eq(_player(sim, 1)["health"], TANK_MAX - LOB["damage"], "the lob lands across the water")
+	var from: Vector2 = _events(sim, "enemy_fire")[0]["from"]
+	sim.set_input(1, {"move": Vector2.UP})  # dodge sideways: nothing to hit
+	var blast := _until_splash(sim)
+	var flown := from.distance_to(blast.get("position", from))
+	var expected: float = Tuning.ENEMIES["armored"]["radius"] + MISSILE["reach"]
+	check(absf(flown - expected) < 10.0, "it explodes after its reach (%.0f from the enemy, expected %.0f)" % [flown, expected])
+
+
+func test_a_missiles_blast_hurts_a_teammate_next_to_the_one_it_hits() -> void:
+	var sim := Simulation.new([{"id": 1, "role": "support_tank", "position": Vector2(0, 0)},
+		{"id": 2, "role": "damager", "position": Vector2(0, 40)}])
+	sim.spawn_enemy("armored", Vector2(250, 0))
+	_until_fired(sim)
+	_until_splash(sim)
+	check_eq(_player(sim, 1)["health"], TANK_MAX - MISSILE["damage"], "the one it hit")
+	check_eq(_player(sim, 2)["health"], Tuning.ROLES["damager"]["max_health"] - MISSILE["damage"], "and the one beside them")
+
+
+func test_a_missile_explodes_at_a_solid_barrier_but_flies_over_a_gap() -> void:
+	# The player dodges; the missile flies on toward a Barrier behind where they stood.
+	var results := {}
+	for kind in ["solid", "gap"]:
+		var map := {"areas": [{"name": "Field", "style": "open", "points": [Vector2(-1000, -1000), Vector2(1000, -1000), Vector2(1000, 1000), Vector2(-1000, 1000)]}],
+			"barriers": [{"kind": kind, "points": [Vector2(-40, -60), Vector2(-20, -60), Vector2(-20, 60), Vector2(-40, 60)]}]}
+		var sim := Simulation.new([{"id": 1, "role": "support_tank"}], {"map": map})
+		sim.spawn_enemy("armored", Vector2(250, 0))
+		_until_fired(sim)
+		sim.set_input(1, {"move": Vector2.UP})
+		results[kind] = _until_splash(sim)
+	check(not results["solid"].is_empty() and (results["solid"]["position"] as Vector2).x >= -22.0,
+		"it explodes at the rock (%s)" % results["solid"].get("position"))
+	check(not results["gap"].is_empty() and (results["gap"]["position"] as Vector2).x < -40.0,
+		"but flies over the water (%s)" % results["gap"].get("position"))
