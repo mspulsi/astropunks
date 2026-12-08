@@ -1,7 +1,7 @@
 extends Node
 ## App-wide state the screens read. Account, Profile, Loadouts and Cosmetics go
-## through the Backend (hosted Supabase, ADR 0004). Level Results are still stub
-## data until ticket 04; keep their signatures when replacing them.
+## through the Backend (hosted Supabase, ADR 0004). Level Results are queued on
+## the device and uploaded when online (ticket 04, ADR 0005).
 
 signal changed
 
@@ -18,19 +18,32 @@ var loadouts: Array = []
 ## The Cosmetic catalog: {id, name, slot, description, owned}
 var cosmetics: Array = []
 var _loadouts: Loadouts
+## The active Loadout's Role as last seen, per player, so the Role tabs open on
+## it before the Loadouts have loaded (they used to open on Damager, then jump).
+const PREFS_PATH := "user://prefs.cfg"
+var _prefs := ConfigFile.new()
 var _sample := false
-var results := [
-	{"id": 1, "title": "Level 1 · 4 players", "detail": "Won · 14:20", "synced": true},
-	{"id": 2, "title": "Level 1 · 2 players", "detail": "Failed · 9:05", "synced": true},
-	{"id": 3, "title": "Level 1 · 6 players", "detail": "Won · 17:42", "synced": false},
-]
-var _next_id := 100
+## The Level history, newest first, as shown: {id, title, detail, synced}.
+var results: Array = []
+var _results: LevelResults
+var _syncing := false
+## While results are queued, an upload is tried this often (seconds).
+const SYNC_EVERY := 30.0
 
 
 func _ready() -> void:
 	backend = Backend.new()
 	add_child(backend)
 	_loadouts = Loadouts.new(backend)
+	_prefs.load(PREFS_PATH)
+	_results = LevelResults.new(backend)
+	var timer := Timer.new()
+	timer.wait_time = SYNC_EVERY
+	timer.timeout.connect(func():
+		if signed_in and not _sample and not _results.queued().is_empty():
+			sync_results())
+	add_child(timer)
+	timer.start()
 
 
 # --- Account (coroutines: use await; they return "" or an error message) -----
@@ -42,11 +55,17 @@ func restore() -> void:
 	if backend.is_configured():
 		await backend.restore_session()
 	_sync()
+	if signed_in:
+		sync_results()
+		refresh_loadouts()
 
 
 func sign_in(email: String, password: String) -> String:
 	var r := await backend.sign_in(email, password)
 	_sync()
+	if signed_in:
+		sync_results()
+		refresh_loadouts()
 	return r["error"]
 
 
@@ -58,13 +77,16 @@ func create_account(display_name: String, email: String, password: String) -> St
 
 func sign_out() -> void:
 	await backend.sign_out()
+	results.clear()
 	_sync()
 
 
 func delete_account() -> String:
+	var results_file := _results.file_path()
 	var r := await backend.delete_account()
 	if r["error"] != "":
 		return r["error"]
+	DirAccess.remove_absolute(results_file)  # their queued and cached results
 	loadouts.clear()
 	cosmetics.clear()
 	results.clear()
@@ -102,15 +124,22 @@ func refresh_loadouts() -> String:
 		"id": l["id"], "name": l["name"], "role": maxi(ROLE_KEYS.find(l["role"]), 0),
 		"cosmetics": l["cosmetic_ids"], "active": l["is_active"],
 	})
+	_prefs.set_value("active_role", str(profile.get("id", "")), active_role_key())
+	_prefs.save(PREFS_PATH)
 	changed.emit()
 	return ""
 
 
-## The Role key ("damager", ...) of the active Loadout, or "damager".
+## The Role key ("damager", ...) of the active Loadout, or "damager". Before
+## the Loadouts have loaded: the one last seen on this device.
 func active_role_key() -> String:
 	for l in loadouts:
 		if l["active"]:
 			return ROLE_KEYS[l["role"]]
+	if loadouts.is_empty() and not _sample:
+		var saved := str(_prefs.get_value("active_role", str(profile.get("id", "")), ""))
+		if saved in ROLE_KEYS:
+			return saved
 	return "damager"
 
 
@@ -176,11 +205,73 @@ func use_sample_data() -> void:
 		{"id": "l2", "name": "Fireworks", "role": 0, "cosmetics": ["c1"], "active": false},
 		{"id": "l3", "name": "Medic", "role": 2, "cosmetics": [], "active": false},
 	]
+	results = [
+		{"id": "r1", "title": "Warden's Reach · 4 players", "detail": "Won · 14:20 · Damager · Dec 4", "synced": true},
+		{"id": "r2", "title": "Outpost · 2 players", "detail": "Failed · 9:05 · Healer/Enhancer · Dec 3", "synced": true},
+		{"id": "r3", "title": "Warden's Reach · Solo", "detail": "Won · 17:42 · Support/Tank · Dec 3", "synced": false},
+	]
 	changed.emit()
 
 
-# --- Level Results (stub data until ticket 04) ---------------------------------
+# --- Level Results (ticket 04) --------------------------------------------------
 
-func delete_result(id: int) -> void:
-	results = results.filter(func(r): return r["id"] != id)
+## Records the player's own finished Level, then tries to upload it. Works
+## offline: the result waits on the device (shown "queued") until it can go.
+func record_result(level: String, role: String, party_size: int, outcome: String, seconds: float) -> void:
+	if _sample or not signed_in:
+		return
+	_results.record(level, role, party_size, outcome, int(round(seconds)))
+	await sync_results()
+
+
+## Uploads anything queued, then reloads the history.
+func sync_results() -> void:
+	if _sample or not signed_in or _syncing:
+		return
+	_syncing = true
+	await _results.sync()
+	_syncing = false
+	await refresh_results()
+
+
+## Reloads the history (offline: the last list seen, plus anything queued).
+func refresh_results() -> void:
+	if _sample or not signed_in:
+		return
+	var r := await _results.list()
+	results = r["results"].map(_shown)
 	changed.emit()
+
+
+## Returns "" or an error message (an uploaded result needs a connection).
+func delete_result(id: String) -> String:
+	if _sample:
+		results = results.filter(func(r): return r["id"] != id)
+		changed.emit()
+		return ""
+	var r := await _results.delete(id)
+	await refresh_results()
+	return r["error"]
+
+
+## A Level Result as the history shows it.
+func _shown(r: Dictionary) -> Dictionary:
+	var level_name := str(r["level"])
+	for choice in Screen.LEVEL_CHOICES:
+		if choice[0] == r["level"]:
+			level_name = choice[1]
+	var players := "Solo" if r["party_size"] == 1 else "%d players" % r["party_size"]
+	var secs: int = r["duration_seconds"]
+	var role: String = ROLES[maxi(ROLE_KEYS.find(r["role"]), 0)]
+	var when: Dictionary = Time.get_datetime_dict_from_unix_time(int(r["finished_at"]) + _utc_offset())
+	const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+	return {
+		"id": r["id"], "synced": r["synced"],
+		"title": "%s · %s" % [level_name, players],
+		"detail": "%s · %d:%02d · %s · %s %d" % ["Won" if r["outcome"] == "won" else "Failed",
+			secs / 60, secs % 60, role, MONTHS[when["month"] - 1], when["day"]],
+	}
+
+
+static func _utc_offset() -> int:
+	return int(Time.get_time_zone_from_system().get("bias", 0)) * 60

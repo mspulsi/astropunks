@@ -20,6 +20,8 @@ const REFRESH_MARGIN_SECONDS := 60
 
 ## Where the session is saved. Tests point this at a throwaway file.
 var session_path := "user://session.cfg"
+## Tests: act as if there is no connection (every request fails with NO_CONNECTION).
+var offline := false
 
 var _url := ""
 var _key := ""
@@ -238,6 +240,8 @@ func _authed(method: int, path: String, body: Variant, extra_headers: Array = []
 func _request(method: int, path: String, body: Variant, signed_in := true, extra_headers: Array = []) -> Dictionary:
 	if not is_configured():
 		return _fail(NOT_CONFIGURED)
+	if offline:
+		return _fail(NO_CONNECTION)
 	var headers := ["apikey: " + _key, "Content-Type: application/json"]
 	if signed_in:
 		headers.append("Authorization: Bearer " + _session.get("access_token", ""))

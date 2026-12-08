@@ -801,6 +801,9 @@ func _finish(result: Dictionary) -> void:
 	end.merge({"party_size": _party.size(), "role": _role, "level": args.get("level", Tuning.DEFAULT_LEVEL),
 		"via": args.get("via", ""), "was_host": _mode == "host",
 		"networked": _mode != "solo", "_replace_top": true}, true)
+	# Each player's own phone records their Level Result (ticket 04); bots don't.
+	if not args.get("demo", false):
+		Store.record_result(end["level"], _role, _party.size(), str(end.get("outcome", "failed")), float(end.get("time", 0.0)))
 	if _mode != "solo":
 		end["net"] = {"ping": _ping_sum / maxi(_ping_count, 1), "lost": _lost_percent(), "stalls": _stalls,
 			"is_host": _mode == "host"}

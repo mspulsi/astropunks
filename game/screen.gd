@@ -164,7 +164,10 @@ func role_picker(on_change: Callable, initial := "") -> Control:
 		buttons[key] = b
 		row.add_child(b)
 	var select := func(key: String):
-		buttons[key].set_pressed_no_signal(true)
+		# set_pressed, not set_pressed_no_signal: only set_pressed lets the group
+		# unpress the other tabs (with the other, a late pick after the Loadouts
+		# load left two tabs lit). It fires toggled, not the tap's pressed.
+		buttons[key].set_pressed(true)
 		on_change.call(key)
 	select.call(initial if Store.ROLE_KEYS.has(initial) else Store.active_role_key())
 	if initial == "" and Store.loadouts.is_empty() and Store.signed_in:

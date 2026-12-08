@@ -1,6 +1,6 @@
 extends Screen
 ## S18. The end of a Level: outcome and a summary of the run.
-## (Recording it as a Level Result comes with ticket 04.)
+## The Level is recorded as a Level Result before this opens (level.gd, ticket 04).
 ##
 ## args: outcome ("won" | "failed"), time (s), kills, areas, areas_cleared,
 ## beacon (the last one used), level,

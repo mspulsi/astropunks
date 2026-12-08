@@ -1,4 +1,4 @@
--- Co-op Game database schema (ADR 0004).
+-- Astropunks database schema (ADR 0004).
 -- Paste into the Supabase SQL Editor and click Run. Safe to re-run: every
 -- statement is idempotent, so run the whole file again after any change.
 
@@ -350,3 +350,44 @@ $$;
 
 revoke execute on function public.set_loadout_cosmetics(uuid, uuid[]) from public, anon;
 grant execute on function public.set_loadout_cosmetics(uuid, uuid[]) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Level Results (ticket 04): one row per finished Level per player. Results
+-- are made on the phone, queued there while offline and uploaded later
+-- (ADR 0005). The phone picks the id, so uploading the same result twice
+-- (e.g. after a dropped connection) is ignored instead of making a copy.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.level_results (
+  id uuid primary key,                       -- made on the device
+  profile_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  level text not null check (char_length(level) between 1 and 32),
+  role text not null check (role in ('damager', 'support_tank', 'healer_enhancer')),
+  party_size int not null check (party_size between 1 and 10),  -- 1: Practice Solo
+  outcome text not null check (outcome in ('won', 'failed')),
+  duration_seconds int not null check (duration_seconds between 0 and 86400),
+  finished_at timestamptz not null,
+  uploaded_at timestamptz not null default now()
+);
+
+create index if not exists level_results_by_profile
+  on public.level_results (profile_id, finished_at desc);
+
+alter table public.level_results enable row level security;
+
+drop policy if exists "level_results: owner can read" on public.level_results;
+create policy "level_results: owner can read" on public.level_results
+  for select to authenticated using ((select auth.uid()) = profile_id);
+drop policy if exists "level_results: owner can create" on public.level_results;
+create policy "level_results: owner can create" on public.level_results
+  for insert to authenticated with check ((select auth.uid()) = profile_id);
+drop policy if exists "level_results: owner can delete" on public.level_results;
+create policy "level_results: owner can delete" on public.level_results
+  for delete to authenticated using ((select auth.uid()) = profile_id);
+
+-- A result is a record of what happened: it can be deleted, never edited.
+revoke all on public.level_results from anon;
+revoke insert, update, delete on public.level_results from authenticated;
+grant select, delete on public.level_results to authenticated;
+grant insert (id, level, role, party_size, outcome, duration_seconds, finished_at)
+  on public.level_results to authenticated;
