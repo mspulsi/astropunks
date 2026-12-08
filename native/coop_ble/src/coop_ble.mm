@@ -123,11 +123,13 @@ static String state_name(CBManagerState s) {
 	if (!has_service && ![advertised hasPrefix:kNamePrefix]) {
 		return;
 	}
-	name = advertised ?: peripheral.name;
-	if (name == nil) {
+	// Only the name in this advertisement, never peripheral.name: that cache can
+	// hold a Lobby's older token, which the Host refused (TestFlight, 2026-12-07).
+	// A packet without the name (the scan response comes separately) is skipped.
+	if (advertised == nil) {
 		return;
 	}
-	self.owner->emit_found(String::utf8(name.UTF8String), RSSI.intValue);
+	self.owner->emit_found(String::utf8(advertised.UTF8String), RSSI.intValue);
 }
 
 @end

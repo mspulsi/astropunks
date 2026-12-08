@@ -6,7 +6,7 @@ extends Screen
 ## Party size locks then. Leaving this screen closes the game for everyone.
 ## Where Bluetooth is available (ticket 21), the Lobby is also advertised to
 ## phones nearby as "CG <code> <token>"; the token changes every minute, and a
-## joiner presenting a wrong or stale one is refused (ADR 0002).
+## joiner presenting a token this Lobby never advertised is refused (ADR 0002).
 ## On iPad the Join Code and the Party sit side by side.
 ##
 ## args: code (optional, a Join Code to reuse).
@@ -20,7 +20,7 @@ var _status: Label
 var _start: Button
 var _level := "reach"
 var _leaving_for_level := false
-var _tokens: Array = []  # current Bluetooth token first, then the previous one
+var _tokens: Array = []  # every Bluetooth token this Lobby advertised, newest first
 const TOKEN_SECONDS := 60.0
 
 
@@ -80,14 +80,15 @@ func build() -> void:
 
 
 ## Advertises this Lobby over Bluetooth with a fresh token, then again every
-## minute; the previous token stays valid so a joiner mid-change still gets in.
+## minute. Every earlier token stays valid: the first TestFlight test with
+## friends (2026-12-07) had joiners refused because their phone remembered an
+## older token (iOS caches what it heard), and only the last two were accepted.
 func _advertise() -> void:
 	if not BLE.available() or not is_inside_tree() or _leaving_for_level:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	_tokens.push_front(NetSession.new_join_code(rng))
-	_tokens = _tokens.slice(0, 2)
 	Net.set_ble_tokens(_tokens)
 	BLE.plugin().start_advertising(NetSession.ble_name(_code, _tokens[0]))
 	get_tree().create_timer(TOKEN_SECONDS).timeout.connect(_advertise)

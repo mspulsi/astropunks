@@ -95,7 +95,7 @@ var _player_of := {}  # Host: peer id -> player id, for players who rejoined on 
 var _lost := {}  # Host: player id -> true while that player is gone mid-Level
 var _rejoin_as := 0  # client: rejoining as this player
 var _last_host := {}  # client: {address, port} of the Host it last joined
-var _ble_tokens: Array = []  # Host: Bluetooth tokens a joiner may present (current, previous)
+var _ble_tokens: Array = []  # Host: Bluetooth tokens a joiner may present (all this Lobby advertised)
 var _ble_checked := {}  # Host: peer id -> true once its token (or lack of one) was checked
 var _my_ble_token := ""  # client: the token heard from the Host over Bluetooth ("" for none)
 var _joined_mid_level := false  # client: the latest start was getting back into a Level under way
@@ -171,8 +171,8 @@ func _lobby_update() -> void:
 	lobby_changed.emit(players)
 
 
-## Host: the Bluetooth tokens joiners may present (ticket 21): the one being
-## advertised and the one just before it. A joiner presenting any other token
+## Host: the Bluetooth tokens joiners may present (ticket 21): every one this
+## Lobby has advertised. A joiner presenting any other token
 ## is refused; a joiner with no token (Bluetooth off or denied, or typed the
 ## code without hearing the Host) is let in, as decided on 2026-11-29.
 func set_ble_tokens(tokens: Array) -> void:

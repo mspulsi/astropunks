@@ -103,7 +103,7 @@ func _on_ble_state(state: String) -> void:
 		"off":
 			_ble_note.text = "Bluetooth is off, so games nearby won't show. You can still type the code."
 		"unauthorized":
-			_ble_note.text = "Bluetooth isn't allowed for Co-op Game (Settings > Co-op Game), so games nearby won't show. You can still type the code."
+			_ble_note.text = "Bluetooth isn't allowed for Astropunks (Settings > Astropunks), so games nearby won't show. You can still type the code."
 		"unsupported":
 			_ble_note.text = "This device can't find games over Bluetooth. Type the code instead."
 
