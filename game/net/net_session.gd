@@ -21,7 +21,9 @@ extends Node
 ## Finding: find_host(code) asks every address on this device's local subnet
 ## (and this machine) directly. iOS does not let apps broadcast without a
 ## special entitlement, so it is a sweep of unicast queries, not a broadcast;
-## it covers home Wi-Fi and phone hotspots (a /24 or smaller).
+## it covers home Wi-Fi and phone hotspots (a /24 or smaller). On bigger
+## networks (school or apartment Wi-Fi) the Host can be outside that range, so a
+## Host also advertises its address over Bluetooth and the finder asks it too.
 ##
 ## Messages are plain Variants (var_to_bytes without objects, compressed),
 ## so nothing a peer sends can create objects here. Inputs and snapshots are sent
@@ -71,6 +73,9 @@ const TIMEOUT_MAX_MS := 4000
 ## A join that has not connected after this long fails (seconds).
 const CONNECT_TIMEOUT := 5.0
 
+## Whether find_host asks this machine and every address on its local subnets
+## (tests turn it off to stand for a Host outside that range).
+var ask_nearby_addresses := true
 var _peer: ENetMultiplayerPeer
 var _is_host := false
 var _peers: Array[int] = []
@@ -184,20 +189,34 @@ func set_ble_token(token: String) -> void:
 	_my_ble_token = token
 
 
-## The name a Host advertises over Bluetooth: "CG <code> <token>".
-static func ble_name(code: String, token: String) -> String:
-	return "CG %s %s" % [code, token]
+## The name a Host advertises over Bluetooth: "CG <code> <token> <address>",
+## the address (IPv4) as 8 hex digits to keep it short; left out if not valid.
+static func ble_name(code: String, token: String, address := "") -> String:
+	var name := "CG %s %s" % [code, token]
+	var parts := address.split(".")
+	if parts.size() == 4 and Array(parts).all(func(p: String) -> bool: return p.is_valid_int() and int(p) >= 0 and int(p) <= 255):
+		name += " " + "".join(Array(parts).map(func(p: String) -> String: return "%02X" % int(p)))
+	return name
 
 
-## {code, token} from an advertised name, or {} if it isn't one of ours.
+## {code, token, address} from an advertised name ("" for no address), or {} if
+## it isn't one of ours.
 static func parse_ble_name(advertised: String) -> Dictionary:
 	var parts := advertised.strip_edges().split(" ")
-	if parts.size() != 3 or parts[0] != "CG":
+	if not parts.size() in [3, 4] or parts[0] != "CG":
 		return {}
 	for p in [parts[1], parts[2]]:
 		if p.length() != 4 or not Array(p.split("")).all(func(ch: String) -> bool: return CODE_ALPHABET.contains(ch)):
 			return {}
-	return {"code": parts[1], "token": parts[2]}
+	var address := ""
+	if parts.size() == 4:
+		if parts[3].length() != 8 or not parts[3].is_valid_hex_number():
+			return {}
+		var bytes := []
+		for i in 4:
+			bytes.append(str(parts[3].substr(i * 2, 2).hex_to_int()))
+		address = ".".join(bytes)
+	return {"code": parts[1], "token": parts[2], "address": address}
 
 
 ## A random Join Code.
@@ -284,16 +303,22 @@ func send_party_state(state: Dictionary) -> void:
 
 ## Client: looks for a Host with this Join Code on the local network. Returns
 ## {address, port, name, players}, or {} if none answered within the time.
-func find_host(code: String, discovery_port := DISCOVERY_PORT, timeout := 3.0) -> Dictionary:
+## hint: an address to ask first (the one the Host advertised over Bluetooth).
+func find_host(code: String, discovery_port := DISCOVERY_PORT, timeout := 3.0, hint := "") -> Dictionary:
 	var udp := PacketPeerUDP.new()
 	if udp.bind(0) != OK:
 		return {}
 	var query := encode({"t": "find", "code": code.strip_edges().to_upper()})
-	var targets: Array[String] = ["127.0.0.1"]
-	for a in local_addresses():
-		var base := a.substr(0, a.rfind(".") + 1)
-		for i in range(1, 255):
-			targets.append(base + str(i))
+	var targets: Array[String] = []
+	if hint != "":
+		targets.append(hint)
+	if ask_nearby_addresses:
+		targets.append("127.0.0.1")
+		for a in local_addresses():
+			var base := a.substr(0, a.rfind(".") + 1)
+			for i in range(1, 255):
+				if base + str(i) != hint:
+					targets.append(base + str(i))
 	var end := Time.get_ticks_msec() + int(timeout * 1000)
 	var next_ask := 0
 	while Time.get_ticks_msec() < end:
@@ -606,6 +631,22 @@ func ping_ms() -> int:
 
 
 ## The Host's addresses on the local network, for the joining player to type.
+## The address to advertise over Bluetooth: Wi-Fi (en0 on iPhone) or, when this
+## phone is the Personal Hotspot, its hotspot network (bridge*); "" if neither.
+static func lan_address() -> String:
+	var best := ""
+	for iface: Dictionary in IP.get_local_interfaces():
+		var name := str(iface.get("name", ""))
+		for a: String in iface.get("addresses", []):
+			if a.count(".") != 3 or a.begins_with("127.") or a.begins_with("169.254."):
+				continue
+			if name.begins_with("bridge"):
+				return a
+			if name == "en0" and best == "":
+				best = a
+	return best
+
+
 static func local_addresses() -> Array[String]:
 	var out: Array[String] = []
 	for a in IP.get_local_addresses():

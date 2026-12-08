@@ -147,9 +147,30 @@ func test_a_player_leaving_the_lobby_drops_off_the_list() -> void:
 
 func test_bluetooth_lobby_names_carry_the_code_and_token() -> void:
 	check_eq(NetSession.ble_name("K7QM", "AB2C"), "CG K7QM AB2C", "the advertised name")
-	check_eq(NetSession.parse_ble_name("CG K7QM AB2C"), {"code": "K7QM", "token": "AB2C"}, "read back")
+	check_eq(NetSession.parse_ble_name("CG K7QM AB2C"), {"code": "K7QM", "token": "AB2C", "address": ""}, "read back")
 	check(NetSession.parse_ble_name("Matthew's MacBook").is_empty(), "other devices' names are ignored")
 	check(NetSession.parse_ble_name("CG TEST 123456").is_empty(), "so are malformed ones")
+	check_eq(NetSession.parse_ble_name("CG K7QM AB2C")["address"], "", "an old name has no address")
+
+
+func test_bluetooth_lobby_names_can_carry_the_hosts_address() -> void:
+	var name := NetSession.ble_name("K7QM", "AB2C", "10.37.152.4")
+	check(name.length() <= 24, "short enough for a Bluetooth advert")
+	check_eq(NetSession.parse_ble_name(name), {"code": "K7QM", "token": "AB2C", "address": "10.37.152.4"}, "read back")
+	check_eq(NetSession.ble_name("K7QM", "AB2C", "not an address"), "CG K7QM AB2C", "a bad address is left out")
+
+
+## On a big network (school or apartment Wi-Fi) the Host can be outside the
+## addresses a phone asks on its own; the address heard over Bluetooth is asked too.
+func test_the_host_is_found_at_the_address_heard_over_bluetooth() -> void:
+	var h := await _hosting("K7QM")
+	var finder := _session()
+	finder.ask_nearby_addresses = false  # as if the Host were outside this phone's range
+	var found: Dictionary = await finder.find_host("K7QM", h[2], 0.8)
+	check(found.is_empty(), "not found without the address")
+	found = await finder.find_host("K7QM", h[2], 2.0, "127.0.0.1")
+	check_eq(found.get("port"), h[1], "found at the address it advertised")
+	await _cleanup()
 
 
 ## A Host with a Join Code whose Bluetooth tokens are the given ones.

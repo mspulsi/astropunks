@@ -75,11 +75,17 @@ func _join() -> void:
 	Net.set_role(Store.active_role_key())
 	Net.set_ready(false)
 	Net.set_ble_token(_nearby[code]["token"] if _nearby.has(code) else "")
-	_found = await Net.find_host(code)
+	_found = await Net.find_host(code, NetSession.DISCOVERY_PORT, 3.0, _nearby[code].get("address", "") if _nearby.has(code) else "")
 	if not is_inside_tree():
 		return
 	if _found.is_empty():
-		_note.text = "No game with code %s on this Wi-Fi. Check the code, and that you're on the same Wi-Fi as the Host." % code
+		if _nearby.has(code):
+			# Heard over Bluetooth, so it's nearby: the network is in the way.
+			_note.text = ("Game %s is nearby but this phone can't reach it over Wi-Fi. Check you're on the same Wi-Fi as the Host, "
+				+ "and that Local Network is on for Astropunks (Settings > Astropunks). School and guest Wi-Fi often block "
+				+ "phones from reaching each other: then have the Host turn on Personal Hotspot and join that.") % code
+		else:
+			_note.text = "No game with code %s on this Wi-Fi. Check the code, and that you're on the same Wi-Fi as the Host." % code
 		_go.disabled = false
 		return
 	_note.text = "Found %s's game. Joining…" % _found.get("name", "the Host")
@@ -92,7 +98,7 @@ func _join() -> void:
 func _on_found(advertised: String, rssi: int) -> void:
 	var lobby := NetSession.parse_ble_name(advertised)
 	if not lobby.is_empty():
-		_nearby[lobby["code"]] = {"token": lobby["token"], "rssi": rssi, "at": Time.get_ticks_msec()}
+		_nearby[lobby["code"]] = {"token": lobby["token"], "address": lobby["address"], "rssi": rssi, "at": Time.get_ticks_msec()}
 
 
 ## Bluetooth off or denied: say why nothing shows; the code still works.

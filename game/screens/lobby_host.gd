@@ -90,7 +90,9 @@ func _advertise() -> void:
 	rng.randomize()
 	_tokens.push_front(NetSession.new_join_code(rng))
 	Net.set_ble_tokens(_tokens)
-	BLE.plugin().start_advertising(NetSession.ble_name(_code, _tokens[0]))
+	# The address too (looked up each time: Wi-Fi may have changed), so joiners
+	# on a big network still find this phone.
+	BLE.plugin().start_advertising(NetSession.ble_name(_code, _tokens[0], NetSession.lan_address()))
 	get_tree().create_timer(TOKEN_SECONDS).timeout.connect(_advertise)
 
 
